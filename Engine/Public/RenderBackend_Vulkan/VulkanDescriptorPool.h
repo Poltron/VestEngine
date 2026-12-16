@@ -46,11 +46,22 @@ struct DescriptorPoolElement
 	uint32_t count;
 };
 
+enum class EDescriptorSet : uint8_t
+{
+	FRAME = 0,
+	TEXTURE,
+	MATERIAL,
+	MAX
+};
+
 struct DescriptorSetLayoutElement
 {
 	uint32_t binding;
 	EDescriptorType type;
 	ShaderStageFlags stage;
+	// todo: fix this, currently a hack for when we need multiple descriptor sets
+	// ( like for frame buffers ) and its buffer ID just increments with descriptor count
+	bool bPerFrame; 
 	uint32_t descriptorCount;
 	uint32_t dstArrayElement;
 	uint64_t data1;
@@ -99,20 +110,23 @@ class VulkanDescriptorPool
 	VkDevice device;
 	VkDescriptorPool pool;
 
+	std::vector<VkDescriptorSet> sets;
+
 public:
 	VkDescriptorPool getPool() { return pool; }
 
 	bool initialize(const VulkanDevice& inDevice, const std::vector<DescriptorPoolElement>& inPoolElements, uint32_t inMaxSets);
 	void shutdown();
 
+	bool createDescriptorSetLayout(const std::vector<DescriptorSetLayoutElement>& inLayoutElements
+		, VkDescriptorSetLayout& outDescriptorSetLayout);
 	bool createDescriptorSets(VulkanDevice& inDevice
 		, uint8_t inCount
 		, const std::vector<DescriptorSetLayoutElement>& inLayoutElements
-		, VkDescriptorSetLayout& outLayout
+		, VkDescriptorSetLayout inLayout
 		, std::vector<VkDescriptorSet>& outDescriptorSets);
 	void releaseDescriptorSet(uint32_t inCount, const VkDescriptorSet* inSets);
-
-	static std::vector<DescriptorSetLayoutElement> getFrameDescriptorSetLayoutElements(const std::vector<GPUAllocHandle>& inBuffer, uint32_t inDataSize);
-	static std::vector<DescriptorSetLayoutElement> getTexturesDescriptorSetLayoutElements(uint32_t inTextureCount, VkSampler inSampler);
-	static std::vector<DescriptorSetLayoutElement> getMaterialDescriptorSetLayoutElements(uint32_t inDataSize);
+	
+	static void appendFrameDescriptorSetLayoutElement(uint32_t inBinding, EShaderStageFlagBits inStage, uint64_t inBufferId, uint32_t inDataSize, uint32_t inFrameCount, std::vector<DescriptorSetLayoutElement>& outLayoutElements);
+	static std::vector<DescriptorSetLayoutElement> getTexturesDescriptorSetLayoutElements(EShaderStageFlagBits inStage, uint32_t inTextureCount, VkSampler inSampler);
 };

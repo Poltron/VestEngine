@@ -11,38 +11,17 @@ namespace
 	{
 		outVkDescriptorSetLayoutBindings.clear();
 
-		for (const DescriptorSetLayoutElement& descriptorSetLayoutBinding : inLayoutElements)
+		for (const DescriptorSetLayoutElement& descriptorSetLayoutElement : inLayoutElements)
 		{
-			VkDescriptorSetLayoutBinding binding{};
-			binding.binding = descriptorSetLayoutBinding.binding;
-			binding.descriptorCount = descriptorSetLayoutBinding.descriptorCount;
-			binding.descriptorType = getDescriptorType(descriptorSetLayoutBinding.type);
-			binding.stageFlags = shader::getShaderStageFlags(descriptorSetLayoutBinding.stage);
-			binding.pImmutableSamplers = nullptr;
+			VkDescriptorSetLayoutBinding layoutBinding{};
+			layoutBinding.binding = descriptorSetLayoutElement.binding;
+			layoutBinding.descriptorCount = descriptorSetLayoutElement.descriptorCount;
+			layoutBinding.descriptorType = getDescriptorType(descriptorSetLayoutElement.type);
+			layoutBinding.stageFlags = shader::getVkShaderStageFlags(descriptorSetLayoutElement.stage);
+			layoutBinding.pImmutableSamplers = nullptr;
 
-			outVkDescriptorSetLayoutBindings.push_back(binding);
+			outVkDescriptorSetLayoutBindings.push_back(layoutBinding);
 		}
-	}
-
-	bool createDescriptorSetLayout(VkDevice inDevice
-		, const std::vector<DescriptorSetLayoutElement>& inLayoutElements
-		, VkDescriptorSetLayout& outDescriptorSetLayout)
-	{
-		std::vector<VkDescriptorSetLayoutBinding> vkDescriptorSetLayoutBindings;
-		createDescriptorSetLayoutBindings(inLayoutElements, vkDescriptorSetLayoutBindings);
-
-		VkDescriptorSetLayoutCreateInfo layoutInfo{};
-		layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-		layoutInfo.bindingCount = (uint32_t)vkDescriptorSetLayoutBindings.size();
-		layoutInfo.pBindings = vkDescriptorSetLayoutBindings.data();
-
-		VkResult result = vkCreateDescriptorSetLayout(inDevice, &layoutInfo, nullptr, &outDescriptorSetLayout);
-		if (result != VK_SUCCESS)
-		{
-			std::cerr << "Error: vkCreateDescriptorSetLayout failed" << std::endl;
-			return false;
-		}
-		return true;
 	}
 
 	void createWriteDescriptorBuffer(const VulkanBuffer& inBuffer, const VkDeviceSize inDataSize, const VkDescriptorSet& inDescriptorSet, uint32_t inBinding, uint32_t inDstArrayElement, std::vector<VkDescriptorBufferInfo>& outBufferInfos, VkWriteDescriptorSet& outWriteDescriptorSet)
@@ -115,6 +94,9 @@ bool VulkanDescriptorPool::initialize(const VulkanDevice& inDevice, const std::v
 		std::cerr << "Error: vkCreateDescriptorPool failed" << std::endl;
 		return false;
 	}
+
+	sets.reserve(inMaxSets);
+
 	return true;
 }
 
@@ -123,18 +105,33 @@ void VulkanDescriptorPool::shutdown()
 	vkDestroyDescriptorPool(device, pool, nullptr);
 }
 
+bool VulkanDescriptorPool::createDescriptorSetLayout(const std::vector<DescriptorSetLayoutElement>& inLayoutElements
+	, VkDescriptorSetLayout& outDescriptorSetLayout)
+{
+	std::vector<VkDescriptorSetLayoutBinding> vkDescriptorSetLayoutBindings;
+	createDescriptorSetLayoutBindings(inLayoutElements, vkDescriptorSetLayoutBindings);
+
+	VkDescriptorSetLayoutCreateInfo layoutInfo{};
+	layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+	layoutInfo.bindingCount = (uint32_t)vkDescriptorSetLayoutBindings.size();
+	layoutInfo.pBindings = vkDescriptorSetLayoutBindings.data();
+
+	VkResult result = vkCreateDescriptorSetLayout(device, &layoutInfo, nullptr, &outDescriptorSetLayout);
+	if (result != VK_SUCCESS)
+	{
+		std::cerr << "Error: vkCreateDescriptorSetLayout failed" << std::endl;
+		return false;
+	}
+	return true;
+}
+
 bool VulkanDescriptorPool::createDescriptorSets(VulkanDevice& inDevice
 	, uint8_t inCount
 	, const std::vector<DescriptorSetLayoutElement>& inLayoutElements
-	, VkDescriptorSetLayout& outLayout
+	, VkDescriptorSetLayout inLayout
 	, std::vector<VkDescriptorSet>& outDescriptorSets)
 {
-	if (!createDescriptorSetLayout(device, inLayoutElements, outLayout))
-	{
-		return false;
-	}
-
-	std::vector<VkDescriptorSetLayout> descriptorSetLayouts(inCount, outLayout);
+	std::vector<VkDescriptorSetLayout> descriptorSetLayouts(inCount, inLayout);
 
 	VkDescriptorSetAllocateInfo allocInfo{};
 	allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -152,6 +149,7 @@ bool VulkanDescriptorPool::createDescriptorSets(VulkanDevice& inDevice
 
 	// todo: replace with a dumb linear allocator since we just need to pile them up and access
 	std::vector<VkDescriptorBufferInfo> bufferInfos;
+	bufferInfos.reserve(inLayoutElements.size() * inCount);
 	std::vector<VkDescriptorImageInfo> imageInfos;
 	std::vector<VkDescriptorImageInfo> samplerInfos;
 	for (uint32_t descriptorSetIndex = 0; descriptorSetIndex < inCount; descriptorSetIndex++)
@@ -167,7 +165,13 @@ bool VulkanDescriptorPool::createDescriptorSets(VulkanDevice& inDevice
 				case EDescriptorType::UNIFORM_BUFFER:
 				case EDescriptorType::UNIFORM_BUFFER_DYNAMIC:
 				{
-					const VulkanBuffer& buffer = inDevice.getBuffer(GPUAllocHandle((uint32_t)layoutElement.data1));
+					uint32_t bufferId = (uint32_t)layoutElement.data1;
+					if (layoutElement.bPerFrame)
+					{
+						bufferId += descriptorSetIndex;
+					}
+
+					const VulkanBuffer& buffer = inDevice.getBuffer(GPUAllocHandle(bufferId));
 					const VkDeviceSize deviceSize = (VkDeviceSize)layoutElement.data2;
 					createWriteDescriptorBuffer(buffer
 						, deviceSize
@@ -209,7 +213,7 @@ bool VulkanDescriptorPool::createDescriptorSets(VulkanDevice& inDevice
 			}
 		}
 
-		vkUpdateDescriptorSets(inDevice.getDevice(), (uint32_t)writeDescriptors.size(), writeDescriptors.data(), 0, nullptr);
+		vkUpdateDescriptorSets(device, (uint32_t)writeDescriptors.size(), writeDescriptors.data(), 0, nullptr);
 	}
 
 	return true;
@@ -220,32 +224,26 @@ void VulkanDescriptorPool::releaseDescriptorSet(uint32_t inCount, const VkDescri
 	vkFreeDescriptorSets(device, pool, inCount, inSets);
 }
 
-
-std::vector<DescriptorSetLayoutElement> VulkanDescriptorPool::getFrameDescriptorSetLayoutElements(const std::vector<GPUAllocHandle>& inBuffer, uint32_t inDataSize)
+void VulkanDescriptorPool::appendFrameDescriptorSetLayoutElement(uint32_t inBinding, EShaderStageFlagBits inStage, uint64_t inBufferId, uint32_t inDataSize, uint32_t inFrameCount, std::vector<DescriptorSetLayoutElement>& outLayoutElements)
 {
-	std::vector<DescriptorSetLayoutElement> layoutElements;
-	for (size_t i = 0; i < inBuffer.size(); ++i)
-	{
-		DescriptorSetLayoutElement element;
-		element.binding = 0;
-		element.type = EDescriptorType::UNIFORM_BUFFER_DYNAMIC;
-		element.stage = EShaderStageFlagBits::VERTEX;
-		element.dstArrayElement = 0;
-		element.descriptorCount = 1;
-		element.data1 = (uint64_t)inBuffer[i].id;
-		element.data2 = (uint64_t)inDataSize;
-		layoutElements.push_back(element);
-	}
-
-	return layoutElements;
+	DescriptorSetLayoutElement element;
+	element.binding = inBinding;
+	element.type = EDescriptorType::UNIFORM_BUFFER_DYNAMIC;
+	element.stage = inStage;
+	element.dstArrayElement = 0;
+	element.descriptorCount = 1;
+	element.data1 = inBufferId;
+	element.data2 = (uint64_t)inDataSize;
+	element.bPerFrame = true;
+	outLayoutElements.push_back(element);
 }
 
-std::vector<DescriptorSetLayoutElement> VulkanDescriptorPool::getTexturesDescriptorSetLayoutElements(uint32_t inTextureCount, VkSampler inSampler)
+std::vector<DescriptorSetLayoutElement> VulkanDescriptorPool::getTexturesDescriptorSetLayoutElements(EShaderStageFlagBits inStage, uint32_t inTextureCount, VkSampler inSampler)
 {
 	DescriptorSetLayoutElement element0{};
 	element0.binding = 0;
 	element0.type = EDescriptorType::TEXTURE;
-	element0.stage = EShaderStageFlagBits::FRAGMENT;
+	element0.stage = inStage;
 	element0.dstArrayElement = 0;
 	element0.descriptorCount = inTextureCount;
 	element0.data1 = (uint64_t)VK_NULL_HANDLE;
@@ -254,23 +252,11 @@ std::vector<DescriptorSetLayoutElement> VulkanDescriptorPool::getTexturesDescrip
 	DescriptorSetLayoutElement element1{};
 	element1.binding = 1;
 	element1.type = EDescriptorType::SAMPLER;
-	element1.stage = EShaderStageFlagBits::FRAGMENT;
+	element1.stage = inStage;
 	element1.dstArrayElement = 0;
 	element1.descriptorCount = 1;
 	element1.data1 = (uint64_t)inSampler;
 	element1.data2 = (uint64_t)VK_NULL_HANDLE;
 
 	return { element0, element1 };
-}
-std::vector<DescriptorSetLayoutElement> VulkanDescriptorPool::getMaterialDescriptorSetLayoutElements(uint32_t inDataSize)
-{
-	DescriptorSetLayoutElement element0;
-	element0.binding = 0;
-	element0.type = EDescriptorType::UNIFORM_BUFFER_DYNAMIC;
-	element0.stage = EShaderStageFlagBits::FRAGMENT;
-	element0.dstArrayElement = 0;
-	element0.descriptorCount = 1;
-	element0.data1 = (uint64_t)inDataSize;
-
-	return { element0 };
 }

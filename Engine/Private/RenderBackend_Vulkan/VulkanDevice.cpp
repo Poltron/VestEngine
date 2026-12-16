@@ -5,15 +5,18 @@
 #include <set>
 
 #include "Core/Engine.h"
+#include "Core/FileSystem.h"
 #include "Core/ResourcesManager.h"
 #include "Core/ResourceHandle.h"
 #include "Core/Resources/Texture.h"
 #include "Render/Renderer.h"
 #include "Render/Resources/MaterialProxy.h"
 #include "Render/Resources/TextureProxy.h"
+#include "Render/PipelineDesc.h"
+#include "Render/ShaderBlocks.h"
 #include "Render/ShaderStructs.h"
-#include "RenderBackend_Vulkan/VulkanCommandQueue.h"
 #include "RenderBackend_Vulkan/VulkanBuffer.h"
+#include "RenderBackend_Vulkan/VulkanCommandQueue.h"
 #include "RenderBackend_Vulkan/VulkanConfig.h"
 #include "RenderBackend_Vulkan/VulkanImage.h"
 #include "RenderBackend_Vulkan/VulkanInstance.h"
@@ -48,15 +51,6 @@ namespace
 		return 0;
 	}
 }
-
-VulkanCommandQueue& VulkanDevice::getGraphicsCommandQueue()
-{ return commandQueues[(uint8_t)EQueueFamily::GRAPHICS]; }
-VulkanCommandQueue& VulkanDevice::getPresentVulkanCommandQueue()
-{ return commandQueues[(uint8_t)EQueueFamily::PRESENT]; }
-VulkanCommandQueue& VulkanDevice::getTransferCommandQueue()
-{ return commandQueues[(uint8_t)EQueueFamily::TRANSFER]; }
-const VulkanPipeline& VulkanDevice::getPipeline(uint32_t inHandle) const
-{ return pipelines[inHandle]; }
 
 bool VulkanDevice::initialize(const VulkanInstance& inInstance, VkSurfaceKHR inSurface)
 {
@@ -96,7 +90,7 @@ bool VulkanDevice::initialize(const VulkanInstance& inInstance, VkSurfaceKHR inS
 	}
 
 	// persistent buffers, sampler, texture descriptor set
-	const uint8_t frameDataBufferCount = renderConfig::getFrameCount();
+	constexpr uint8_t frameDataBufferCount = renderConfig::getFrameCount();
 	if (!createUniformBuffers(frameDataBufferCount, renderConfig::getFrameBufferSize(), frameDataBuffers))
 	{
 		return false;
@@ -107,14 +101,19 @@ bool VulkanDevice::initialize(const VulkanInstance& inInstance, VkSurfaceKHR inS
 		return false;
 	}
 
-	const uint32_t textureDescriptorSetCount = 1;
-	std::vector<DescriptorSetLayoutElement> textureLayoutElements = VulkanDescriptorPool::getTexturesDescriptorSetLayoutElements(renderConfig::getTextureArraySize(), sampler);
+	constexpr uint32_t textureDescriptorSetCount = 1;
+	std::vector<DescriptorSetLayoutElement> textureLayoutElements = VulkanDescriptorPool::getTexturesDescriptorSetLayoutElements(EShaderStageFlagBits::FRAGMENT, renderConfig::getTextureArraySize(), sampler);
+	if (!descriptorPool.createDescriptorSetLayout(textureLayoutElements, textureDescriptorSetLayout))
+	{
+		return false;
+	}
+
 	if (!descriptorPool.createDescriptorSets(*this, textureDescriptorSetCount, textureLayoutElements, textureDescriptorSetLayout, textureDescriptorSets))
 	{
 		return false;
 	}
 
-	const uint8_t materialBufferCount = 1;
+	constexpr uint8_t materialBufferCount = 1;
 	if (!createUniformBuffers(materialBufferCount, renderConfig::getMaterialBufferSize(), materialDataBuffers))
 	{
 		return false;
@@ -132,10 +131,7 @@ void VulkanDevice::shutdown()
 		destroyBuffer(frameDataBuffers[i]);
 	}
 
-	for (size_t i = 0; i < pipelines.size(); ++i)
-	{
-		pipelines[i].destroy();
-	}
+	// pipelines
 
 	descriptorPool.releaseDescriptorSet((uint32_t)frameDataBufferDescriptorSets.size(), frameDataBufferDescriptorSets.data());
 
@@ -149,6 +145,174 @@ void VulkanDevice::shutdown()
 	vkDestroyDevice(device, nullptr);
 }
 
+uint32_t VulkanDevice::getShader(std::string_view inPath)
+{
+	for (uint32_t i = 0; i < shaders.size(); ++i)
+	{
+		if (shaders[i].path == inPath)
+		{
+			return i;
+		}
+	}
+
+	assert(false);
+	return RESOURCE_INVALID_ID;
+}
+
+uint32_t VulkanDevice::compileShader(std::string_view inPath, EShaderStageFlagBits inShaderStage)
+{
+	Shader& shader = shaders.emplace_back();
+	shader.path = inPath;
+	shader.stage = inShaderStage;
+
+	std::string shaderPath = File::getShadersDir() + inPath.data();
+	std::vector<char> fileContent;
+	if (!File::readFile(shaderPath, fileContent))
+	{
+		std::cerr << "Error: could not read shader " << shaderPath << std::endl;
+		return UINT32_MAX;
+	}
+
+	shader::extractShaderParameters(fileContent, shader);
+	shader::createVkShaderModule(device, fileContent, shader.handle);
+
+	uint32_t handle = (uint32_t)(shaders.size()) - 1;
+	std::cerr << "Shader " << shaderPath << "compiled " << handle << std::endl;
+	return handle;
+}
+
+uint32_t VulkanDevice::findPipeline(size_t inHash)
+{
+	for (uint32_t i = 0; i < pipelines.size(); ++i)
+	{
+		const VulkanPipeline& pipeline = pipelines[i];
+		if (pipeline.getHash() == inHash)
+		{
+			return i;
+		}
+	}
+
+	assert(false);
+	return RESOURCE_INVALID_ID;
+}
+
+uint32_t VulkanDevice::createPipeline(const PipelineDesc& inDesc)
+{
+	std::vector<VkPushConstantRange> pushConstantRanges;
+	std::vector<VkShaderModule> shaderModules(2, VK_NULL_HANDLE);
+	uint32_t vertexInputSize = 0;
+	std::vector<VertexInputAttribute> vertexInputAttributes;
+	std::vector<DescriptorSetLayoutElement> frameSetLayoutElements;
+	uint32_t materialDataSize = 0;
+	std::vector<DescriptorSetLayoutElement> materialSetLayoutElements;
+
+	bool bCamera = false;
+	bool bLight = false;
+	bool bTextures = false;
+	for (uint32_t i = 0; i < MAXSHADERSCOUNT; ++i)
+	{
+		uint32_t shaderId = inDesc.shaders[i];
+		const Shader& shader = shaders[shaderId];
+
+		if (shader.pushConstantsSize)
+		{
+			VkPushConstantRange pushConstantRange{};
+			pushConstantRange.offset = 0;
+			pushConstantRange.size = shader.pushConstantsSize;
+			pushConstantRange.stageFlags = shader::getVkShaderStageFlags(shader.stage);
+			pushConstantRanges.push_back(pushConstantRange);
+		}
+
+		shaderModules[i] = shader.handle;
+
+		if (shader.bCameraBlock)
+		{
+			VulkanDescriptorPool::appendFrameDescriptorSetLayoutElement(0, shader.stage, getFrameBufferHandle(0).id, sizeof(CameraBlockData), getFrameBufferCount(), frameSetLayoutElements);
+		}
+
+		if (shader.bLightBlock)
+		{
+			VulkanDescriptorPool::appendFrameDescriptorSetLayoutElement(1, shader.stage, getFrameBufferHandle(0).id, sizeof(LightBlockData), getFrameBufferCount(), frameSetLayoutElements);
+		}
+
+		if (shader.stage == EShaderStageFlagBits::VERTEX)
+		{
+			vertexInputAttributes = shader.vertexInputs;
+			vertexInputSize = shader.vertexSize;
+			continue;
+		}
+
+		if (shader.stage == EShaderStageFlagBits::FRAGMENT)
+		{
+			materialDataSize += shader.parametersSize;
+
+			DescriptorSetLayoutElement& layoutElement = materialSetLayoutElements.emplace_back();
+			layoutElement.binding = 0;
+			layoutElement.type = EDescriptorType::UNIFORM_BUFFER_DYNAMIC;
+			layoutElement.stage = shader.stage;
+			layoutElement.dstArrayElement = 0;
+			layoutElement.descriptorCount = 1;
+			layoutElement.data1 = (uint64_t)getMaterialBufferHandle().id;
+			layoutElement.data2 = (uint64_t)shader.parametersSize;
+			continue;
+		}
+	}
+
+	// note: sets in # order ( so frame, texture, mat )
+	std::vector<VkDescriptorSetLayout> descriptorSetLayouts((size_t)EDescriptorSet::MAX, VK_NULL_HANDLE);
+	getDescriptorPool().createDescriptorSetLayout(frameSetLayoutElements, descriptorSetLayouts[(size_t)EDescriptorSet::FRAME]);
+	descriptorSetLayouts[(size_t)EDescriptorSet::TEXTURE] = getTextureDescriptorSetLayout(); // note: assume textures are always bound in fragment shader
+	getDescriptorPool().createDescriptorSetLayout(materialSetLayoutElements, descriptorSetLayouts[(size_t)EDescriptorSet::MATERIAL]);
+
+	VkRenderPass renderPass = VK_NULL_HANDLE;
+	switch (inDesc.renderPass)
+	{
+	case ERenderPass::GEOMETRY:
+		// todo: how to access renderpass ?
+		renderPass = VK_NULL_HANDLE;
+		break;
+	}
+	
+	VkExtent2D extent = { inDesc.width, inDesc.height };
+
+	VulkanPipeline& pipeline = pipelines.emplace_back(device
+		, descriptorSetLayouts
+		, pushConstantRanges
+		, shaderModules
+		, vertexInputAttributes
+		, vertexInputSize
+		, extent
+		, inDesc.topology
+		, inDesc.rasterizationState
+		, renderPass);
+
+	// todo: split here ? 
+	uint32_t pipelineHandle =  (uint32_t)pipelines.size() - 1;
+	std::vector<VkDescriptorSet> frameSets;
+	if (!getDescriptorPool().createDescriptorSets(*this, getFrameBufferCount(), frameSetLayoutElements, descriptorSetLayouts[(size_t)EDescriptorSet::FRAME], frameSets))
+	{
+		std::cerr << "Error: Pipeline " << pipelineHandle << " createDescriptorSets frame failed" << std::endl;
+		return pipelineHandle;
+	}
+
+	std::vector<VkDescriptorSet> materialSets;
+	const uint8_t materialSetCount = 1;
+	if (!getDescriptorPool().createDescriptorSets(*this, materialSetCount, materialSetLayoutElements, descriptorSetLayouts[(size_t)EDescriptorSet::MATERIAL], materialSets))
+	{
+		std::cerr << "Error: Pipeline " << pipelineHandle << " createDescriptorSets material failed" << std::endl;
+		return pipelineHandle;
+	}
+
+	return pipelineHandle;
+}
+
+BufferHandle VulkanDevice::reserveMaterialBuffer(void* inData, uint32_t inSize)
+{
+	// TODO
+	return 0;
+}
+
+//////////////
 void VulkanDevice::createCommandQueues(const QueueFamilyIndices& inQueueFamilyIndices)
 {
 	commandQueues.resize((uint8_t)EQueueFamily::COUNT);
@@ -293,7 +457,7 @@ BufferHandle VulkanDevice::pushFrameData(void* inData, uint32_t inSize, VulkanBu
 
 BufferHandle VulkanDevice::pushMaterialData(void* inData, uint32_t inSize)
 {
-	// todo: should be determined dynamically, but right now there's only one
+	// todo: should be determined dynamically
 	const uint32_t bufferHandle = 0; // is there space left in this buffer ?
 	VulkanBuffer& buffer = getBuffer(materialDataBuffers[bufferHandle]);
 	BufferHandle handle = buffer.push_back(inData, inSize, minUniformBufferOffsetAlignment);
@@ -303,44 +467,13 @@ BufferHandle VulkanDevice::pushMaterialData(void* inData, uint32_t inSize)
 
 const uint8_t* VulkanDevice::getMaterialInstanceBuffer(BufferHandle inHandle) const
 {
-	// todo: should be determined dynamically, but right now there's only one
+	// todo: should be determined dynamically
 	const uint32_t bufferHandle = 0; // is there space left in this buffer ?
 	const uint8_t* memory = (uint8_t*)getBuffer(materialDataBuffers[bufferHandle]).getMappedMemory();
 	return memory + inHandle.offset;
 }
 
-uint32_t VulkanDevice::getMaterialInstanceCompatibleDescriptorSet()
-{
-	// todo
-	return 0;
-}
-
-// pipelines
-uint32_t VulkanDevice::createPipeline(VkRenderPass inRenderPass
-	, VkExtent2D inSwapchainExtent
-	, const std::vector<ShaderStageInfo>& inShaderStageInfos
-	, const std::vector<VertexInputAttribute>& inVertexInputAttributes
-	, uint32_t inVertexSize
-	, const std::vector<VkDescriptorSetLayout>& inDescriptorSetLayouts
-	, const std::vector<VkPushConstantRange>& inPushConstantRanges)
-{
-	pipelines.push_back({});
-	uint32_t handle = (uint32_t)pipelines.size() - 1;
-	VulkanPipeline& pipeline = pipelines.at(handle);
-
-	pipeline.initialize(device
-		, inRenderPass
-		, inSwapchainExtent
-		, inShaderStageInfos
-		, inVertexInputAttributes
-		, inVertexSize
-		, inDescriptorSetLayouts
-		, inPushConstantRanges);
-
-	return handle;
-}
-
-GPUAllocHandle VulkanDevice::createTexture(const uint8_t* inData, size_t inWidth, size_t inHeight, size_t inNrChannels)
+GPUAllocHandle VulkanDevice::createImage(const uint8_t* inData, size_t inWidth, size_t inHeight, size_t inNrChannels)
 {
 	VkDeviceSize imageSize = inWidth * inHeight * inNrChannels;
 

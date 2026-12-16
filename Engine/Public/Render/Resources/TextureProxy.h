@@ -6,7 +6,7 @@
 #include "RenderBackend/RenderBackendDef.h"
 
 #ifdef RENDER_OPENGL
-// todo
+#include "glad/glad.h"
 using TextureView = GLuint;
 #elif defined(RENDER_VULKAN)
 #include <vulkan/vulkan.h>

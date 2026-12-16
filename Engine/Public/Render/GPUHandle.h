@@ -67,28 +67,3 @@ enum class EBufferUsage
 	STREAM,
 	DYNAMIC
 };
-
-enum class EPrimitiveMode
-{
-	POINTS,
-	LINES,
-	TRIANGLES
-};
-
-enum class EComparisonFunc : uint8_t
-{
-	NEVER = 0,
-	LESS,
-	LEQUAL,
-	EQUAL,
-	NOTEQUAL,
-	GEQUAL,
-	GREATER,
-	ALWAYS
-};
-
-enum class ETextureFormat
-{
-	RGB,
-	RGBA
-};

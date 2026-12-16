@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cassert>
+#include <cstdlib>
+#include <cstring>
 
 #include "Core/Allocators/Memory.h"
 

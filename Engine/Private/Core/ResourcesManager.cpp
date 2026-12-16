@@ -1,6 +1,5 @@
 #include "Core/ResourcesManager.h"
 
-// todo: abstract
 #include "Render/Renderer.h"
 
 ResourcesManager::ResourcesManager()
@@ -44,25 +43,6 @@ ResourceHandle ResourcesManager::loadModel(std::string inPath)
 	modelHandleCounter++;
 
 	std::cout << "INFO : Loaded model " << handle.handle << " ( " << model.getPath() << " )" << std::endl;
-
-	return handle;
-}
-
-ResourceHandle ResourcesManager::createMaterialInstance(const Material* inMaterial, ResourceHandle inMaterialHandle)
-{
-	if (materialInstanceHandleCounter > MAX_MATINSTANCES)
-	{
-		std::cout << "ERROR : Max material resources reached" << std::endl;
-		return ResourceHandle::invalid;
-	}
-
-	MaterialInstance& materialInstance = materialInstances.emplace_back(inMaterial, inMaterialHandle);
-
-	ResourceHandle handle(materialInstanceHandleCounter);
-	materialInstancesLookup.insert({ handle, &materialInstance });
-	materialInstanceHandleCounter++;
-
-	std::cout << "INFO : Created material " << handle.handle << std::endl;
 
 	return handle;
 }
@@ -127,23 +107,70 @@ ResourceHandle ResourcesManager::loadTexture(std::string inPath, std::string inT
 
 ResourceHandle ResourcesManager::loadMaterial(std::string inPath)
 {
+	ResourceHandle matHandle = reserveMaterial();
+	if (!matHandle.isValid())
+	{
+		return matHandle;
+	}
+
+	ResourceHandle matInstHandle = reserveMaterialInstance();
+	if (!matInstHandle.isValid())
+	{
+		return matInstHandle;
+	}
+
+	Material& material = materials.emplace_back(std::move(inPath), matInstHandle);
+	materialsLookup.insert({ matHandle, &material });
+	std::cout << "INFO : Loaded material " << matHandle.handle << " ( " << material.getName() << " )" << std::endl;
+
+	createReservedMaterialInstance(&material, matHandle, matInstHandle);
+
+	return matHandle;
+}
+
+ResourceHandle ResourcesManager::reserveMaterial()
+{
 	if (materialHandleCounter > MAX_RESOURCES)
 	{
 		std::cout << "ERROR : Max material resources reached" << std::endl;
 		return ResourceHandle::invalid;
 	}
 
-	Material& material = materials.emplace_back(std::move(inPath));
-
 	ResourceHandle handle(materialHandleCounter);
-	materialsLookup.insert({ handle, &material });
 	materialHandleCounter++;
+	return handle;
+}
 
-	material.createDefaultMaterialInstance(handle);
+ResourceHandle ResourcesManager::reserveMaterialInstance()
+{
+	if (materialInstanceHandleCounter > MAX_MATINSTANCES)
+	{
+		std::cout << "ERROR : Max material resources reached" << std::endl;
+		return ResourceHandle::invalid;
+	}
 
-	std::cout << "INFO : Loaded material " << handle.handle << " ( " << material.getName() << " )" << std::endl;
+	ResourceHandle handle(materialInstanceHandleCounter);
+	materialInstanceHandleCounter++;
+	return handle;
+}
 
-	return ResourceHandle::invalid;
+void ResourcesManager::createReservedMaterialInstance(const Material* inMaterial, ResourceHandle inMaterialHandle, ResourceHandle inMaterialInstanceHandle)
+{
+	MaterialInstance& materialInstance = materialInstances.emplace_back(inMaterial, inMaterialHandle);
+	materialInstancesLookup.insert({ inMaterialInstanceHandle, &materialInstance });
+	std::cout << "INFO : Created material " << inMaterialInstanceHandle.handle << std::endl;
+}
+
+ResourceHandle ResourcesManager::createMaterialInstance(const Material* inMaterial, ResourceHandle inMaterialHandle)
+{
+	ResourceHandle matInstanceHandle = reserveMaterialInstance();
+	if (!matInstanceHandle.isValid())
+	{
+		return matInstanceHandle;
+	}
+
+	createReservedMaterialInstance(inMaterial, inMaterialHandle, matInstanceHandle);
+	return matInstanceHandle;
 }
 
 //

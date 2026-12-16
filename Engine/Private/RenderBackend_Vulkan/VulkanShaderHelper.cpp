@@ -2,8 +2,6 @@
 
 #include <spirv_reflect.h>
 
-#include "RenderBackend_Vulkan/VulkanRenderBackend.inl"
-
 namespace
 {
 	void extractVertexInputs(SpvReflectShaderModule& module, std::vector<VertexInputAttribute>& outVertexInputs, uint32_t& outVertexInputsSize)
@@ -100,37 +98,40 @@ namespace
 		result = spvReflectEnumerateDescriptorBindings(&module, &var_count, descriptorBindings.data());
 		assert(result == SPV_REFLECT_RESULT_SUCCESS);
 
-		uint32_t offset = 0;
 		for (size_t i = 0; i < descriptorBindings.size(); ++i)
 		{
 			SpvReflectDescriptorBinding& binding = *descriptorBindings[i];
 			SpvReflectBlockVariable& block = descriptorBindings[i]->block;
-			// todo: fix this > comparison always false ????
-			if (binding.name == "cameraData")
+
+			if (std::strcmp(binding.name, "cameraData") == 0)
 			{
 				outShader.bCameraBlock = true;
 				continue;
 			}
-			if (binding.name == "lightData")
+
+			if (std::strcmp(binding.name, "lightData") == 0)
 			{
 				outShader.bLightBlock = true;
 				continue;
 			}
-			if (binding.name == "textures" || binding.name == "textureSampler")
+
+			if (std::strcmp(binding.name, "textures") == 0
+				|| std::strcmp(binding.name, "textureSampler") == 0)
 			{
 				outShader.bTextures = true;
 				continue;
 			}
-			if (binding.name == "materialData")
+
+			if (std::strcmp(binding.name, "materialData") == 0)
 			{
 				outShader.parameters.resize((size_t)block.member_count);
 
 				for (size_t j = 0; j < block.member_count; ++j)
 				{
 					SpvReflectBlockVariable& member = block.members[j];
-					fillShaderParameterFromSpvBlockVariable(member, offset, outShader.parameters[j]);
+					fillShaderParameterFromSpvBlockVariable(member, outShader.parametersSize, outShader.parameters[j]);
 
-					std::cout << member.name << " " << member.type_description->type_name << "" << member.offset << std::endl;
+					std::cout << member.name << " " << member.type_description->struct_member_name << "" << member.offset << std::endl;
 				}
 			}
 		}
@@ -147,16 +148,22 @@ namespace
 		result = spvReflectEnumeratePushConstantBlocks(&module, &var_count, constantBlocks.data());
 		assert(result == SPV_REFLECT_RESULT_SUCCESS);
 
+		// note: for now assume only one push constant block
+		ensure(constantBlocks.size() <= 1);
+
 		for (size_t i = 0; i < constantBlocks.size(); ++i)
 		{
 			SpvReflectBlockVariable* block = constantBlocks[i];
 
+			outPushConstants.resize(constantBlocks.size());
 			for (size_t j = 0; j < block->member_count; ++j)
 			{
 				SpvReflectBlockVariable& member = block->members[j];
 				std::cout << member.name << " " << member.offset << std::endl;
+				fillShaderParameterFromSpvBlockVariable(member, outPushConstantsSize, outPushConstants[j]);
 			}
 		}
+
 		// todo:
 		// - idk ? is instance data changing from shader to shader ? not sure yet
 		// - how to handle debug primitive shader ?
@@ -165,7 +172,25 @@ namespace
 
 namespace shader
 {
-	VkShaderStageFlags getShaderStageFlags(ShaderStageFlags inShaderStageFlags)
+	VkPrimitiveTopology getVkPrimitiveMode(EPrimitiveTopology inTopology)
+	{
+		switch (inTopology)
+		{
+		case EPrimitiveTopology::POINT_LIST:
+			return VkPrimitiveTopology::VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
+			break;
+		case EPrimitiveTopology::LINE_LIST:
+			return VkPrimitiveTopology::VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
+			break;
+		case EPrimitiveTopology::TRIANGLE_LIST:
+			return VkPrimitiveTopology::VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+			break;
+		}
+		ensure(false);
+		return VkPrimitiveTopology::VK_PRIMITIVE_TOPOLOGY_MAX_ENUM;
+	}
+
+	VkShaderStageFlags getVkShaderStageFlags(ShaderStageFlags inShaderStageFlags)
 	{
 		VkShaderStageFlags shader = 0;
 		if (inShaderStageFlags & EShaderStageFlagBits::FRAGMENT)

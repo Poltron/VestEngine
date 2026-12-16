@@ -1,13 +1,30 @@
 #include "Render/Resources/MaterialProxy.h"
 
+#include "Core/Engine.h"
+#include "Core/ResourcesManager.h"
+#include "Render/Renderer.h"
 #include "RenderBackend/RenderBackend.h"
 #include "RenderBackend_Vulkan/VulkanDevice.h"
 
-VulkanMaterialProxy::VulkanMaterialProxy(void* inMaterialData, uint32_t inMaterialDataSize)
-	: materialBufferHandle(BufferHandle::invalid)
+namespace
 {
-	materialBufferHandle = render::getRenderBackend()->getDevice().pushMaterialData(inMaterialData, inMaterialDataSize);
-	materialDescriptorSetHandle = render::getRenderBackend()->getDevice().getMaterialInstanceCompatibleDescriptorSet();
+	BufferHandle getParameterBufferHandle(GPUProxyHandle inProxyHandle, ResourceHandle inMaterialHandle, std::string_view inName)
+	{
+		MaterialProxy& proxy = render::getRenderer()->getMaterialProxy(inProxyHandle);
+		BufferHandle handle = proxy.getMaterialBufferHandle();
+
+		const Material* material = engine::getResources()->getMaterial(inMaterialHandle);
+		//handle.offset += material->getParameters().getParameterOffset(inName);
+
+		return handle;
+	}
+}
+
+VulkanMaterialProxy::VulkanMaterialProxy(ResourceHandle inMatInstanceHandle, void* inData, uint32_t inSize)
+	: materialInstance(inMatInstanceHandle)
+{
+	materialBufferHandle = render::getDevice()->reserveMaterialBuffer(inData, inSize);
+	//materialDescriptorSetHandle = render::getRenderBackend()->getDevice().getMaterialInstanceCompatibleDescriptorSet();
 	textureDescriptorSetHandle = 0; // todo
 }
 
@@ -19,10 +36,12 @@ VulkanMaterialProxy::~VulkanMaterialProxy()
 }
 
 VulkanMaterialProxy::VulkanMaterialProxy(VulkanMaterialProxy&& inOther) noexcept
-	: materialBufferHandle(inOther.materialBufferHandle)
+	: materialInstance(inOther.materialInstance)
+	, materialBufferHandle(inOther.materialBufferHandle)
 	, materialDescriptorSetHandle(inOther.materialDescriptorSetHandle)
 	, textureDescriptorSetHandle(inOther.textureDescriptorSetHandle)
 {
+	inOther.materialInstance = materialInstance;
 	inOther.materialBufferHandle = BufferHandle::invalid;
 	inOther.materialDescriptorSetHandle = 0;
 	inOther.textureDescriptorSetHandle = 0;
@@ -32,14 +51,21 @@ VulkanMaterialProxy& VulkanMaterialProxy::operator=(VulkanMaterialProxy&& inOthe
 {
 	if (this == &inOther)
 	{
+		materialInstance = inOther.materialInstance;
 		materialBufferHandle = inOther.materialBufferHandle;
 		materialDescriptorSetHandle = inOther.materialDescriptorSetHandle;
 		textureDescriptorSetHandle = inOther.textureDescriptorSetHandle;
 
+		inOther.materialInstance = materialInstance;
 		inOther.materialBufferHandle = BufferHandle::invalid;
 		inOther.materialDescriptorSetHandle = 0;
 		inOther.textureDescriptorSetHandle = 0;
 	}
 
 	return *this;
+}
+
+void VulkanMaterialProxy::updateData()
+{
+
 }

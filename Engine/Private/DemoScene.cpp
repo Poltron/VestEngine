@@ -452,7 +452,7 @@ namespace demoScene
 			}
 
 			MaterialInstance* matInstance = matInstance = engine::getResources()->getMaterialInstance(matInstanceHandle);
-			matInstance->setTexture("diffuse", textureHandle);
+			matInstance->set("diffuseTexIndex", textureHandle.handle);
 
 			const ResourceHandle modelHandle = engine::getResources()->loadModel(File::getResourcesDir() + animals->at(i));
 			loadedAnimals.push_back({ modelHandle, matInstanceHandle });
@@ -486,7 +486,7 @@ namespace demoScene
 	{
 		ResourceHandle unlitMaterialHandle = render::getRenderer()->getUnlitMaterial();
 		const Material* material = engine::getResources()->getMaterial(unlitMaterialHandle);
-		createAnimal(inScene, getRandomAnimalModel(), material->getDefaultMatInstance(), getRandomAnimalSpawnPosition());
+		createAnimal(inScene, getRandomAnimalModel(), material->getDefaultInstance(), getRandomAnimalSpawnPosition());
 	}
 
 	void createAnimal(Scene& inScene, ResourceHandle inModel, ResourceHandle inMaterialInstance, const glm::vec3& inPosition)

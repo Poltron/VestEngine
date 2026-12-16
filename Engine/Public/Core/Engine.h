@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Camera.h"
 #include "ECS/Systems/FrustumCullingSystem.h"
 #include "ECS/Systems/HierarchySystem.h"
 #include "ECS/Systems/KillZoneSystem.h"

@@ -33,6 +33,7 @@ int main(int argc, char* argv[])
 		if (editor::initialize())
 		{
 			render::getRenderer()->loadDefaultMaterials();
+			assert(argc > 0);
 
 			Scene* scene = engine::createScene();
 

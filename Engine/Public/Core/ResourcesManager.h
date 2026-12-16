@@ -12,28 +12,8 @@
 #define MAX_RESOURCES 10
 #define MAX_MATINSTANCES 100
 
-class ResourcesManager
+class ResourcesManager final
 {
-public:
-	ResourcesManager();
-	~ResourcesManager();
-
-	ResourceHandle loadTexture(std::string inPath, std::string inType);
-	ResourceHandle loadMaterial(std::string inPath);
-	ResourceHandle loadModel(std::string inPath);
-	ResourceHandle createMaterialInstance(const Material* inMaterial, ResourceHandle inMaterialHandle);
-	ResourceHandle createModel(std::vector<Mesh>&& inMeshes, std::string inName);
-
-	Texture* getTexture(ResourceHandle handle);
-	const Texture* getTexture(ResourceHandle handle) const;
-	Model* getModel(ResourceHandle handle);
-	const Model* getModel(ResourceHandle handle) const;
-	Material* getMaterial(ResourceHandle handle);
-	const Material* getMaterial(ResourceHandle handle) const;
-	MaterialInstance* getMaterialInstance(ResourceHandle handle);
-	const MaterialInstance* getMaterialInstance(ResourceHandle handle) const;
-
-private:
 	// note : vector is temporary, currently unsafe if vector is reallocated since lookup table is not updated
 	uint32_t textureHandleCounter = 0;
 	std::unordered_map<ResourceHandle, Texture*> texturesLookup;
@@ -46,9 +26,35 @@ private:
 	uint32_t materialHandleCounter = 0;
 	std::unordered_map<ResourceHandle, Material*> materialsLookup;
 	std::vector<Material> materials;
-
+	
 	uint32_t materialInstanceHandleCounter = 0;
 	std::unordered_map<ResourceHandle, MaterialInstance*> materialInstancesLookup;
 	std::vector<MaterialInstance> materialInstances;
+
+public:
+	ResourcesManager();
+	~ResourcesManager();
+
+	Texture* getTexture(ResourceHandle handle);
+	const Texture* getTexture(ResourceHandle handle) const;
+	ResourceHandle loadTexture(std::string inPath, std::string inType);
+
+	Model* getModel(ResourceHandle handle);
+	const Model* getModel(ResourceHandle handle) const;
+	ResourceHandle loadModel(std::string inPath);
+	ResourceHandle createModel(std::vector<Mesh>&& inMeshes, std::string inName);
+
+	Material* getMaterial(ResourceHandle handle);
+	const Material* getMaterial(ResourceHandle handle) const;
+	ResourceHandle loadMaterial(std::string inPath);
+
+	MaterialInstance* getMaterialInstance(ResourceHandle handle);
+	const MaterialInstance* getMaterialInstance(ResourceHandle handle) const;
+	ResourceHandle createMaterialInstance(const Material* inMaterial, ResourceHandle inMaterialHandle);
+
+private:
+	ResourceHandle reserveMaterial();
+	ResourceHandle reserveMaterialInstance();
+	void createReservedMaterialInstance(const Material* inMaterial, ResourceHandle inMaterialHandle, ResourceHandle inMaterialInstanceHandle);
 };
 

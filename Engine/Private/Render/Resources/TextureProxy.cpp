@@ -7,14 +7,14 @@
 TextureProxy::TextureProxy(const Texture* inTexture)
 	: handle(GPUAllocHandle::invalid)
 {
-	handle = render::getRenderBackend()->getDevice().createTexture(inTexture->getData(), inTexture->getWidth(), inTexture->getHeight(), inTexture->getChannelCount());
+	handle = render::getDevice()->createImage(inTexture->getData(), inTexture->getWidth(), inTexture->getHeight(), inTexture->getChannelCount());
 }
 
 TextureProxy::~TextureProxy()
 {
 	if (handle.isValid())
 	{
-		render::getRenderBackend()->getDevice().destroyImage(handle);
+		render::getDevice()->destroyImage(handle);
 	}
 }
 

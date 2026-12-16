@@ -1,5 +1,7 @@
 #pragma once
 #include "Core/Allocators/LinearAllocator.h"
+#include "Render/GPUHandle.h"
+#include "Render/PipelineDesc.h"
 
 enum class ECommandType : uint32_t
 {
@@ -17,12 +19,12 @@ struct CommandHeader
 
 struct StartRenderpassCommand
 {
-	uint8_t passId;
+	ERenderPass pass = ERenderPass::MAX;
 };
 
 struct EndRenderpassCommand
 {
-	uint8_t passId;
+	ERenderPass pass = ERenderPass::MAX;
 };
 
 struct BindMaterialCommand
@@ -43,11 +45,7 @@ class RHICommandRecorder final
 public:
 	const LinearAllocator& getCommands() const { return commands; }
 
-	RHICommandRecorder()
-	{
-		commands.reserve(1024 * 1024);
-	}
-
+	RHICommandRecorder();
 	~RHICommandRecorder() = default;
 
 	RHICommandRecorder(const RHICommandRecorder& inOther) = delete;
@@ -56,19 +54,6 @@ public:
 	RHICommandRecorder(RHICommandRecorder&& inOther) = delete;
 	RHICommandRecorder& operator=(RHICommandRecorder&& inOther) = delete;
 
-	void add(const CommandHeader* inHeaderData, const void* inCommandData)
-	{
-		constexpr size_t headerSize = sizeof(CommandHeader);
-
-		size_t offset = commands.create(headerSize + inHeaderData->size);
-		commands.fill(offset, (const void*)inHeaderData, headerSize);
-
-		offset += headerSize;
-		commands.fill(offset, (const void*)inCommandData, inHeaderData->size);
-	}
-
-	void reset()
-	{
-		commands.clear();
-	}
+	void add(const CommandHeader* inHeaderData, const void* inCommandData);
+	void reset();
 };

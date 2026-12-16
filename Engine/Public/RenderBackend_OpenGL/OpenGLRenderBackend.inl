@@ -24,6 +24,26 @@ struct RenderBackend::Impl
 	GLuint currentShaderProgram = 0;
 };
 
+//
+enum class EComparisonFunc : uint8_t
+{
+	NEVER = 0,
+	LESS,
+	LEQUAL,
+	EQUAL,
+	NOTEQUAL,
+	GEQUAL,
+	GREATER,
+	ALWAYS
+};
+
+enum class ETextureFormat : uint8_t
+{
+	RGB,
+	RGBA
+};
+
+
 namespace
 {
 	GLuint createAndCompileShader(GLenum type, const char* shaderSource)

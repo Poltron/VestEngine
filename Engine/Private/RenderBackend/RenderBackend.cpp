@@ -1,4 +1,5 @@
 #include "RenderBackend/RenderBackend.h"
+#include "RenderBackend/RenderBackendDef.h"
 
 #ifdef RENDER_OPENGL
 #include "RenderBackend_OpenGL/RenderBackend_OpenGL.inl"

@@ -8,14 +8,23 @@
 #include "Core/ResourceHandle.h"
 #include "Core/Resources/Material.h"
 #include "Render/GPUHandle.h"
-#include "RenderBackend_Vulkan/VulkanDescriptorPool.h"
 #include "Render/Resources/MaterialProxy.h"
+#include "RenderBackend/RHIDevice.h"
+#include "RenderBackend_Vulkan/VulkanCommandQueue.h"
+#include "RenderBackend_Vulkan/VulkanDescriptorPool.h"
+#include "RenderBackend_Vulkan/VulkanPipeline.h"
 
 class VulkanBuffer;
-class VulkanCommandQueue;
 class VulkanImage;
 class VulkanInstance;
-class VulkanPipeline;
+
+struct VulkanFrame
+{
+	VkCommandBuffer graphicsCommandBuffer;
+	VkSemaphore imageAvailable;
+	VkSemaphore renderFinished;
+	VkFence inFlight;
+};
 
 enum class EQueueFamily : uint8_t
 {
@@ -44,7 +53,7 @@ struct QueueFamilyIndices
 	}
 };
 
-class VulkanDevice
+class VulkanDevice : public RHIDevice
 {
 	VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
 	VkDevice device = VK_NULL_HANDLE;
@@ -66,16 +75,13 @@ class VulkanDevice
 
 	uint8_t nextTextureAvailableSlot;
 
-	// pipeline data
 	std::vector<VkDescriptorSet> frameDataBufferDescriptorSets;
 	VkDescriptorSetLayout frameDataBufferLayout;
 
 	std::vector<VkDescriptorSet> textureDescriptorSets;
 	VkDescriptorSetLayout textureDescriptorSetLayout;
 
-	std::vector<VkDescriptorSet> materialDescriptorSets;
-	VkDescriptorSetLayout materialDescriptorSetLayout;
-
+	std::vector<Shader> shaders;
 	std::vector<VulkanPipeline> pipelines;
 
 public:
@@ -83,42 +89,53 @@ public:
 	VkDevice getDevice() const { return device; }
 	const QueueFamilyIndices& getQueueFamilyIndices() const { return queueFamilyIndices; }
 	VulkanDescriptorPool getDescriptorPool() const { return descriptorPool; }
+	
+	VulkanCommandQueue& getGraphicsCommandQueue() { return commandQueues[(uint8_t)EQueueFamily::GRAPHICS]; }
+	VulkanCommandQueue& getPresentVulkanCommandQueue() { return commandQueues[(uint8_t)EQueueFamily::PRESENT]; }
+	VulkanCommandQueue& getTransferCommandQueue() { return commandQueues[(uint8_t)EQueueFamily::TRANSFER]; }
 
-	VulkanCommandQueue& getGraphicsCommandQueue();
-	VulkanCommandQueue& getPresentVulkanCommandQueue();
-	VulkanCommandQueue& getTransferCommandQueue();
-
+	uint8_t getFrameBufferCount() const { return (uint8_t)frameDataBuffers.size(); }
+	const std::vector<GPUAllocHandle>& getFrameBufferHandles() const { return frameDataBuffers; }
 	GPUAllocHandle getFrameBufferHandle(uint32_t inFrameIndex) const { return frameDataBuffers[inFrameIndex]; }
 	VkDescriptorSet getFrameBufferDescriptorSet(uint32_t inFrameIndex) const { return frameDataBufferDescriptorSets[inFrameIndex]; }
-	VkDescriptorSetLayout getFrameBufferDescriptorSetLayout() const { return frameDataBufferLayout; }
 
 	VkDescriptorSet getTextureDescriptorSet(uint32_t inHandle) const { return textureDescriptorSets[inHandle]; }
 	VkDescriptorSetLayout getTextureDescriptorSetLayout() const { return textureDescriptorSetLayout; }
 
-	GPUAllocHandle getMaterialBufferHandle(uint32_t inHandle) const { return materialDataBuffers[inHandle]; }
-	VkDescriptorSet getMaterialBufferDescriptorSet(uint32_t inHandle) const { return materialDescriptorSets[inHandle]; }
-	VkDescriptorSetLayout getMaterialDescriptorSetLayout() const { return materialDescriptorSetLayout; }
+	GPUAllocHandle getMaterialBufferHandle() const { return materialDataBuffers[0]; }
 
-	const VulkanPipeline& getPipeline(uint32_t inHandle) const;
+	const Shader& getShader(uint32_t inHandle) const { return shaders[inHandle]; }
+	const VulkanPipeline& getPipeline(uint32_t inHandle) const { return pipelines[inHandle]; }
 
 public:
 	bool initialize(const VulkanInstance& inInstance, VkSurfaceKHR inSurface);
 	void shutdown();
 
+	// start: RHIDevice interface
+	virtual GPUAllocHandle createImage(const uint8_t* inData, size_t inWidth, size_t inHeight, size_t inNrChannels) override;
+	virtual void destroyImage(GPUAllocHandle inHandle) override;
+
+	virtual GPUAllocHandle createAndFillBuffer(size_t inSize, void* inData, EBufferType inType) override;
+	virtual void destroyBuffer(GPUAllocHandle inHandle) override;
+
+	virtual uint32_t getShader(std::string_view inPath) override;
+	virtual uint32_t compileShader(std::string_view inPath, EShaderStageFlagBits inShaderStage) override;
+	virtual uint32_t findPipeline(size_t inHash) override;
+	virtual uint32_t createPipeline(const PipelineDesc& inDesc) override;
+
+	virtual BufferHandle reserveMaterialBuffer(void* inData, uint32_t inSize) override;
+	// end 
+
 	// resources
 	//
-	GPUAllocHandle createAndFillBuffer(size_t inSize, void* inData, EBufferType inType);
 	GPUAllocHandle createBuffer(VkDeviceSize inSize, VkBufferUsageFlags inUsage, const std::vector<uint32_t>& inQueueIndices, VkMemoryPropertyFlags inProperties);
 	VulkanBuffer& getBuffer(GPUAllocHandle inHandle);
 	const VulkanBuffer& getBuffer(GPUAllocHandle inHandle) const;
-	void destroyBuffer(GPUAllocHandle inHandle);
 
 	//
-	GPUAllocHandle createTexture(const uint8_t* inData, size_t inWidth, size_t inHeight, size_t inNrChannels);
 	GPUAllocHandle createImage(uint32_t inWidth, uint32_t inHeight, VkFormat inFormat, VkImageTiling inTiling, VkImageUsageFlags inUsage, const std::vector<uint32_t>& inQueueIndices, VkMemoryPropertyFlags inProperties);
 	VulkanImage& getImage(GPUAllocHandle inHandle);
 	const VulkanImage& getImage(GPUAllocHandle inHandle) const;
-	void destroyImage(GPUAllocHandle inHandle);
 
 	// rendering data, descriptor sets
 	//
@@ -132,16 +149,6 @@ public:
 	//
 	BufferHandle pushMaterialData(void* inData, uint32_t inSize);
 	const uint8_t* getMaterialInstanceBuffer(BufferHandle inHandle) const;
-	uint32_t getMaterialInstanceCompatibleDescriptorSet();
-
-	// pipelines
-	uint32_t createPipeline(VkRenderPass inRenderPass
-		, VkExtent2D inSwapchainExtent
-		, const std::vector<ShaderStageInfo>& inShaderStageInfos
-		, const std::vector<VertexInputAttribute>& inVertexInputAttributes
-		, uint32_t inVertexSize
-		, const std::vector<VkDescriptorSetLayout>& inDescriptorSetLayouts
-		, const std::vector<VkPushConstantRange>& inPushConstantRanges);
 
 private:
 	static QueueFamilyIndices findQueueFamilies(VkPhysicalDevice inDevice, VkSurfaceKHR inSurface);

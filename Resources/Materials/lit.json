@@ -4,6 +4,16 @@
 	"type": "lit",
 	"blendMode": "opaque",
 	"pass": "geometry",
+	"topology":"triangleList",
+	"culling":"back",
+	"frontFace":"counterClockwise",
 	"vertex": "default.vert.spv",
-	"fragment": "lit.frag.spv"
+	"fragment": "lit.frag.spv",
+	"parameters":
+		{
+			{ "color": {1, 1, 1, 1} },
+			{ "diffuseTexIndex": "Textures\placeholder.png" }
+			{ "specularTexIndex": "Textures\placeholder.png" }
+			{ "shininess": 1.0 }
+		}
 }

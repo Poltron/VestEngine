@@ -10,24 +10,22 @@
 VulkanMeshProxy::VulkanMeshProxy(const Mesh* inMesh)
 	: vertexBuffer(GPUAllocHandle::invalid), indexBuffer(GPUAllocHandle::invalid)
 {
-	VulkanDevice& VulkanDevice = render::getRenderBackend()->getDevice();
-
 	vertexCount = inMesh->getVertexCount();
-	vertexBuffer = VulkanDevice.createAndFillBuffer(sizeof(Vertex) * vertexCount, (void*)inMesh->getVertices().data(), EBufferType::VERTICES);
+	vertexBuffer = render::getDevice()->createAndFillBuffer(sizeof(Vertex) * vertexCount, (void*)inMesh->getVertices().data(), EBufferType::VERTICES);
 
 	indexCount = inMesh->getIndexCount();
-	indexBuffer = VulkanDevice.createAndFillBuffer(sizeof(uint16_t) * indexCount, (void*)inMesh->getIndices().data(), EBufferType::INDICES);
+	indexBuffer = render::getDevice()->createAndFillBuffer(sizeof(uint16_t) * indexCount, (void*)inMesh->getIndices().data(), EBufferType::INDICES);
 }
 
 VulkanMeshProxy::~VulkanMeshProxy()
 {
 	if (vertexBuffer.isValid())
 	{
-		render::getRenderBackend()->getDevice().destroyBuffer(vertexBuffer);
+		render::getDevice()->destroyBuffer(vertexBuffer);
 	}
 	if (indexBuffer.isValid())
 	{
-		render::getRenderBackend()->getDevice().destroyBuffer(indexBuffer);
+		render::getDevice()->destroyBuffer(indexBuffer);
 	}
 }
 

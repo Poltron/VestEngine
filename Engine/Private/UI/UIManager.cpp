@@ -1,6 +1,7 @@
 #include "UI/UIManager.h"
 
 #include "RenderBackend/RenderBackend.h"
+#include "RenderBackend/RenderBackendDef.h"
 
 #ifdef RENDER_OPENGL
 #include "UI/GLFW_OpenGL3/GLFW_OpenGL_UIManager.inl"

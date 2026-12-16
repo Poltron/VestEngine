@@ -40,30 +40,85 @@ namespace
 		return EMaterialBlendMode::OPAQUE;
 	}
 
-	ERenderPass getPassFromStr(std::string_view inString)
+	EPolygonMode getPolygonModeFromStr(std::string_view inString)
 	{
-		if (inString == "geometry")
+		if (inString == "point")
 		{
-			return ERenderPass::GEOMETRY;
+			return EPolygonMode::POINT;
+		}
+		if (inString == "line")
+		{
+			return EPolygonMode::LINE;
+		}
+		if (inString == "fill")
+		{
+			return EPolygonMode::FILL;
 		}
 
 		assert(false);
-		return ERenderPass::GEOMETRY;
+		return EPolygonMode::FILL;
+	}
+
+	EPrimitiveTopology getTopologyFromStr(std::string_view inString)
+	{
+		if (inString == "pointList")
+		{
+			return EPrimitiveTopology::POINT_LIST;
+		}
+		if (inString == "lineList")
+		{
+			return EPrimitiveTopology::LINE_LIST;
+		}
+		if (inString == "triangleList")
+		{
+			return EPrimitiveTopology::TRIANGLE_LIST;
+		}
+
+		assert(false);
+		return EPrimitiveTopology::TRIANGLE_LIST;
+	}
+
+	ECullingMode getCullingModeFromStr(std::string_view inString)
+	{
+		if (inString == "front")
+		{
+			return ECullingMode::FRONT;
+		}
+		if (inString == "back")
+		{
+			return ECullingMode::BACK;
+		}
+
+		assert(false);
+		return ECullingMode::FRONT;
+	}
+
+	EFrontFace getFrontFaceFromStr(std::string_view inString)
+	{
+		if (inString == "clockwise")
+		{
+			return EFrontFace::CLOCKWISE;
+		}
+		if (inString == "counterClockwise")
+		{
+			return EFrontFace::COUNTER_CLOCKWISE;
+		}
+
+		assert(false);
+		return EFrontFace::COUNTER_CLOCKWISE;
 	}
 }
 
-Material::Material(const std::string&& inPath)
-	: path(inPath), defaultMaterialInstance(ResourceHandle::invalid), shaderParameters(ShaderParameters())
+Material::Material(const std::string&& inPath, ResourceHandle inDefaultInstance)
+	: path(inPath), defaultInstance(inDefaultInstance)
 {
 	loadFromPath(File::getResourcesDir() + path);
-
-	render::getRenderer()->loadShaders(vertex, fragment);
 }
 
 bool Material::loadFromPath(std::string_view inPath)
 {
 	using nlohmann::json;
-	
+
 	std::vector<char> content;
 	if (!File::readFile(inPath.data(), content))
 	{
@@ -80,16 +135,51 @@ bool Material::loadFromPath(std::string_view inPath)
 	name = data["name"].get<std::string>();
 	type = getTypeFromStr(data["type"].get<std::string>());
 	blendMode = getBlendModeFromStr(data["blendMode"].get<std::string>());
-	pass = getPassFromStr(data["pass"].get<std::string>());
+	polygonMode = getPolygonModeFromStr(data["polygonMode"].get<std::string>());
+	topology = getTopologyFromStr(data["topology"].get<std::string>());
+	cullingMode = getCullingModeFromStr(data["cullingMode"].get<std::string>());
+	frontFace = getFrontFaceFromStr(data["frontFace"].get<std::string>());
 	vertex = data["vertex"].get<std::string>();
 	fragment = data["fragment"].get<std::string>();
 
+	json parametersJson = data["parameters"];
+	if (!parametersJson.is_array())
+	{
+		return false;
+	}
+	// todo: check if parameters work
+	for (uint8_t i = 0; i < parametersJson.size(); ++i)
+	{
+		std::string key = parametersJson[i][0].get<std::string>();
+		json value = parametersJson[i][1];
+		if (value.is_array())
+		{
+			switch (value.size())
+			{
+			case 2:
+				parameters.insert({ key, glm::vec2() });
+				break;
+			case 3:
+				parameters.insert({ key, glm::vec3() });
+				break;
+			case 4:
+				parameters.insert({ key, glm::vec4() });
+				break;
+			}
+		}
+		else if (float f = value.get<float>())
+		{
+			parameters.insert({ key, f });
+		}
+		else if (int32_t i = value.get<int32_t>())
+		{
+			parameters.insert({ key, i });
+		}
+		else if (uint32_t u = value.get<uint32_t>())
+		{
+			parameters.insert({ key, u });
+		}
+	}
+
 	return true;
-}
-
-void Material::createDefaultMaterialInstance(ResourceHandle inMaterialHandle)
-{
-	ensure(!defaultMaterialInstance.isValid());
-
-	defaultMaterialInstance = engine::getResources()->createMaterialInstance(this, inMaterialHandle);
 }

@@ -15,10 +15,13 @@
 #define MAX_POINT_LIGHTS 3
 
 class Camera;
+class Material;
 class Mesh;
 class Model;
 class Scene;
 class Texture;
+
+struct ShaderParameters;
 
 class Renderer
 {
@@ -65,7 +68,7 @@ public:
 
 	void updateDebugShapes(Scene& inScene, double inDeltaTime);
 
-	GPUProxyHandle createMaterialProxy(void* inData, uint32_t inOffset);
+	GPUProxyHandle createMaterialProxy(ResourceHandle inHandle, void* inData, uint32_t inSize);
 	void destroyMaterialProxy(GPUProxyHandle inProxyHandle);
 	GPUProxyHandle createMeshProxy(const Mesh* inMesh);
 	void destroyMeshProxy(GPUProxyHandle inProxyHandle);
@@ -73,6 +76,7 @@ public:
 	void destroyTextureProxy(GPUProxyHandle inProxyHandle);
 
 private:
+	void updateDirtyMaterials(Scene& inScene, std::vector<RenderedItem>& inOutRenderedItems);
 	void sortMainPass(Scene& inScene, std::vector<RenderedItem>& inOutRenderedItems);
 	void recordMainPass(Scene& inScene, const std::vector<RenderedItem>& inRenderedItems);
 	void recordDebugPass(Scene& inScene);
@@ -80,7 +84,7 @@ private:
 //
 public:
 	void loadDefaultMaterials();
-	void loadShaders(std::string_view inVertex, std::string_view inFragment);
+	void loadMaterial(const Material& inMaterial);
 	void updateLightParameters(Scene& inScene);
 };
 

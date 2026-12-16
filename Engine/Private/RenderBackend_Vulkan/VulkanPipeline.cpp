@@ -4,33 +4,11 @@
 #include <vector>
 
 #include "Core/Ensure.h"
-#include "Core/FileSystem.h"
 
 #include "RenderBackend_Vulkan/VulkanDevice.h"
 
 namespace
 {
-	bool createShaderModule(VkDevice inDevice, const std::vector<char>& inCode, VkShaderModule& outShaderModule)
-	{
-		if (inCode.size() == 0)
-		{
-			return false;
-		}
-
-		VkShaderModuleCreateInfo createInfo{};
-		createInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-		createInfo.codeSize = inCode.size();
-		createInfo.pCode = reinterpret_cast<const uint32_t*>(inCode.data());
-
-		VkResult result = vkCreateShaderModule(inDevice, &createInfo, nullptr, &outShaderModule);
-		if (result != VK_SUCCESS)
-		{
-			std::cerr << "Error: vkCreateShaderModule failed" << std::endl;
-			return false;
-		}
-		return true;
-	}
-
 	VkVertexInputBindingDescription createVkVertexInputBindingDescription(uint32_t inBinding, uint32_t inStride)
 	{
 		VkVertexInputBindingDescription bindingDescription{};
@@ -62,28 +40,6 @@ namespace
 		return VkFormat::VK_FORMAT_UNDEFINED;
 	}
 
-	uint32_t getFormatSize(EDataFormat inFormat)
-	{
-		switch (inFormat)
-		{
-		case EDataFormat::R32G32B32A32:
-			return 4;
-			break;
-		case EDataFormat::R32G32B32:
-			return 3;
-			break;
-		case EDataFormat::R32G32:
-			return 2;
-			break;
-		case EDataFormat::R32:
-			return 1;
-			break;
-		}
-
-		ensure(false);
-		return 0;
-	}
-
 	void createVkInputAttributeDescriptions(const std::vector<VertexInputAttribute>& inVertexInputAttributes, uint32_t inBinding, std::vector<VkVertexInputAttributeDescription>& outVkVertexInputAttributeription)
 	{
 		outVkVertexInputAttributeription.clear();
@@ -98,50 +54,52 @@ namespace
 		}
 	}
 
-	void createVkPipelineShaderStageCreateInfos(VkDevice inDevice, const std::vector<ShaderStageInfo>& inShaderStageInfos, std::vector<VkPipelineShaderStageCreateInfo>& outVkPipelineShaderStageCreateInfos)
+	void createVkPipelineShaderStageCreateInfos(const std::vector<VkShaderModule>& inShaderModules, std::vector<VkPipelineShaderStageCreateInfo>& outVkPipelineShaderStageCreateInfos)
 	{
 		outVkPipelineShaderStageCreateInfos.clear();
-		outVkPipelineShaderStageCreateInfos.reserve(inShaderStageInfos.size());
+		outVkPipelineShaderStageCreateInfos.reserve(inShaderModules.size());
 
-		for (const auto& shaderStageInfos : inShaderStageInfos)
+		for (uint32_t i = 0; i < inShaderModules.size(); ++i)
 		{
 			VkPipelineShaderStageCreateInfo info{};
 			info.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-			info.stage = (VkShaderStageFlagBits)shader::getShaderStageFlags(shaderStageInfos.stage);
-			info.module = shaderStageInfos.module;
+			info.stage = (VkShaderStageFlagBits)shader::getVkShaderStageFlags((EShaderStageFlagBits)i);
+			info.module = inShaderModules[i];
 			info.pName = "main";
 			outVkPipelineShaderStageCreateInfos.push_back(info);
 		}
 	}
 }
 
-bool VulkanPipeline::initialize(VkDevice inDevice
-	, VkRenderPass inRenderPass
-	, VkExtent2D inSwapchainExtent
-	, const std::vector<ShaderStageInfo>& inShaderStageInfos
+VulkanPipeline::VulkanPipeline(VkDevice inDevice
+	, const std::vector<VkDescriptorSetLayout>& inDescriptorSetLayouts
+	, const std::vector<VkPushConstantRange>& inPushConstantRanges
+	, const std::vector<VkShaderModule>& inShaderModules
 	, const std::vector<VertexInputAttribute>& inVertexInputAttributes
 	, uint32_t inVertexSize
-	, const std::vector<VkDescriptorSetLayout>& inDescriptorSetLayouts
-	, const std::vector<VkPushConstantRange>& inPushConstantRanges)
+	, VkExtent2D inSwapchainExtent
+	, EPrimitiveTopology inTopology
+	, RasterizationState inRasterization
+	, VkRenderPass inRenderPass)
 {
 	device = inDevice;
+	
+	// note: quick hack, material data is always set #2. to update when doing debug shapes ?
+	materialDescriptorSetLayout = inDescriptorSetLayouts[2];
 
 	if (!createPipelineLayout(inDescriptorSetLayouts, inPushConstantRanges, pipelineLayout))
 	{
-		return false;
+		return;
 	}
 
-	if (!createPipeline(inRenderPass, inSwapchainExtent, inShaderStageInfos, inVertexInputAttributes, inVertexSize, pipeline))
+	if (!createPipeline(inShaderModules, inVertexInputAttributes, inVertexSize, inSwapchainExtent, inTopology, inRasterization, inRenderPass, pipeline))
 	{
-		return false;
+		return;
 	}
-
-	return true;
 }
 
-void VulkanPipeline::destroy()
+VulkanPipeline::~VulkanPipeline()
 {
-	vkDestroyDescriptorSetLayout(device, descriptorSetLayout, nullptr);
 	vkDestroyPipeline(device, pipeline, nullptr);
 	vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
 }
@@ -166,17 +124,19 @@ bool VulkanPipeline::createPipelineLayout(const std::vector<VkDescriptorSetLayou
 	return true;
 }
 
-bool VulkanPipeline::createPipeline(VkRenderPass inRenderPass
-	, VkExtent2D inSwapchainExtent
-	, const std::vector<ShaderStageInfo>& inShaderStageInfos
+bool VulkanPipeline::createPipeline(const std::vector<VkShaderModule>& inShaderModules
 	, const std::vector<VertexInputAttribute>& inVertexInputAttributes
 	, uint32_t inVertexSize
+	, VkExtent2D inSwapchainExtent
+	, EPrimitiveTopology inTopology
+	, RasterizationState inRasterization
+	, VkRenderPass inRenderPass
 	, VkPipeline& outPipeline)
 {
 	uint32_t binding = 0;
 
 	std::vector<VkPipelineShaderStageCreateInfo> vkShaderStages;
-	createVkPipelineShaderStageCreateInfos(device, inShaderStageInfos, vkShaderStages);
+	createVkPipelineShaderStageCreateInfos(inShaderModules, vkShaderStages);
 
 	VkPipelineVertexInputStateCreateInfo vertexInputInfo{};
 	vertexInputInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;

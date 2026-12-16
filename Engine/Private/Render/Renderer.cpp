@@ -6,7 +6,6 @@
 #include "glm/gtc/type_ptr.hpp"
 #include "tracy/Tracy.hpp"
 
-#include "Camera.h"
 #include "Core/Engine.h"
 #include "Core/Ensure.h"
 #include "Core/FileSystem.h"
@@ -23,8 +22,11 @@
 #include "ECS/ComponentManager.h"
 #include "Platform/Platform.h"
 #include "Platform/WindowManager.h"
+#include "Render/Camera.h"
 #include "Render/Color.h"
+#include "Render/ShaderStructs.h"
 #include "RenderBackend/RenderBackend.h"
+#include "RenderBackend/RHIDevice.h"
 
 class VestRenderer final : public Renderer
 {
@@ -68,11 +70,30 @@ void Renderer::render(Scene& inScene, double inDeltaTime)
 	
 	std::vector<RenderedItem> renderedItems;
 	frustumCullingSystem.update(inScene, inDeltaTime, renderedItems);
-	sortMainPass(inScene, renderedItems);
-	recordMainPass(inScene, renderedItems);
 
-	debugShapeSubRenderer.updateDebugShapes(inScene, inDeltaTime);
-	recordDebugPass(inScene);
+	sortMainPass(inScene, renderedItems);
+	updateDirtyMaterials(inScene, renderedItems);
+	recordMainPass(inScene, renderedItems);
+	render::getRenderBackend()->render(inScene);
+
+	//debugShapeSubRenderer.updateDebugShapes(inScene, inDeltaTime);
+	//recordDebugPass(inScene);
+}
+
+void Renderer::updateDirtyMaterials(Scene& inScene, std::vector<RenderedItem>& inOutRenderedItems)
+{
+	for (size_t i = 0; i < inOutRenderedItems.size(); ++i)
+	{
+		RenderedItem& renderedItem = inOutRenderedItems[i];
+		MaterialProxy& proxy = getMaterialProxy(renderedItem.material);
+		if (!proxy.isDirty())
+		{
+			continue;
+		}
+
+		// TODO
+		proxy.getMaterialBufferHandle();
+	}
 }
 
 void Renderer::sortMainPass(Scene& inScene, std::vector<RenderedItem>& inOutRenderedItems)
@@ -109,7 +130,7 @@ void Renderer::recordMainPass(Scene& inScene, const std::vector<RenderedItem>& i
 		startHeader.size = sizeof(StartRenderpassCommand);
 
 		StartRenderpassCommand startCommand;
-		startCommand.passId = 0; // todo: remove magic number
+		startCommand.pass = ERenderPass::GEOMETRY;
 		render::getCommandRecorder()->add(&startHeader, &startCommand);
 	}
 
@@ -154,11 +175,8 @@ void Renderer::recordMainPass(Scene& inScene, const std::vector<RenderedItem>& i
 		header.size = sizeof(EndRenderpassCommand);
 
 		EndRenderpassCommand endCommand;
-		endCommand.passId = 0; // todo: remove magic number
 		render::getCommandRecorder()->add(&header, &endCommand);
 	}
-
-	render::getRenderBackend()->render(inScene);
 }
 
 void Renderer::recordDebugPass(Scene& inScene)
@@ -213,10 +231,10 @@ void Renderer::loadDefaultMaterials()
 	const Material* litMaterial = engine::getResources()->getMaterial(litMatHandle);
 	ResourceHandle defaultLitMatInstanceHandle = engine::getResources()->createMaterialInstance(litMaterial, litMatHandle);
 	MaterialInstance* litMatInstance = engine::getResources()->getMaterialInstance(defaultLitMatInstanceHandle);
-	litMatInstance->setVec4("color", glm::vec4(color::red, 1.0f));
-	litMatInstance->setTexture("diffuse", placeholderDiffuse);
-	litMatInstance->setTexture("specular", placeholderDiffuse);
-	litMatInstance->setFloat("shininess", 1.0f);
+	litMatInstance->set("color", glm::vec4(color::red, 1.0f));
+	litMatInstance->set("diffuseTexIndex", placeholderDiffuse.handle);
+	litMatInstance->set("specularTexIndex", placeholderDiffuse.handle);
+	litMatInstance->set("shininess", 1.0f);
 
 	//	
 	ResourceHandle unlitMatHandle = engine::getResources()->loadMaterial("Materials/unlit.json");
@@ -225,18 +243,25 @@ void Renderer::loadDefaultMaterials()
 	const Material* unlitMaterial = engine::getResources()->getMaterial(unlitMatHandle);
 	ResourceHandle defaultUnlitMatInstanceHandle = engine::getResources()->createMaterialInstance(unlitMaterial, unlitMatHandle);
 	MaterialInstance* unlitMatInstance = engine::getResources()->getMaterialInstance(defaultUnlitMatInstanceHandle);
-	unlitMatInstance->setTexture("diffuse", placeholderDiffuse);
-	unlitMatInstance->setVec4("color", glm::vec4(color::red, 1.0));
+	unlitMatInstance->set("diffuseTexIndex", placeholderDiffuse.handle);
+	unlitMatInstance->set("color", glm::vec4(color::red, 1.0));
 
 	std::cout << "Loaded default shaders successfully." << std::endl;
 }
 
-void Renderer::loadShaders(std::string_view inVertex, std::string_view inFragment)
+void Renderer::loadMaterial(const Material& inMaterial)
 {
-	uint32_t vertShaderId = render::getRenderBackend()->compileShader(inVertex, EShaderStageFlagBits::VERTEX);
-	uint32_t fragShaderId = render::getRenderBackend()->compileShader(inFragment, EShaderStageFlagBits::FRAGMENT);
+	uint32_t vert = render::getDevice()->getShader(inMaterial.getVertex());
+	if (vert == UINT32_MAX)
+	{
+		vert = render::getDevice()->compileShader(inMaterial.getFragment(), EShaderStageFlagBits::FRAGMENT);
+	}
 
-	render::getRenderBackend()->createPipeline({ vertShaderId, fragShaderId });
+	uint32_t frag = render::getDevice()->getShader(inMaterial.getFragment());
+	if (frag == UINT32_MAX)
+	{
+		frag = render::getDevice()->compileShader(inMaterial.getVertex(), EShaderStageFlagBits::VERTEX);
+	}
 }
 
 void Renderer::updateDebugShapes(Scene& inScene, double inDeltaTime)
@@ -244,9 +269,9 @@ void Renderer::updateDebugShapes(Scene& inScene, double inDeltaTime)
 	debugShapeSubRenderer.updateDebugShapes(inScene, inDeltaTime);
 }
 
-GPUProxyHandle Renderer::createMaterialProxy(void* inData, uint32_t inOffset)
+GPUProxyHandle Renderer::createMaterialProxy(ResourceHandle inHandle, void* inData, uint32_t inSize)
 {
-	materialProxies.emplace_back(inData, inOffset);
+	materialProxies.emplace_back(inHandle, inData, inSize);
 	return GPUProxyHandle((uint32_t)materialProxies.size() - 1);
 }
 
