@@ -119,7 +119,9 @@ namespace
 		for (size_t i = 0; i < renderConfig::getFrameCount(); ++i)
 		{
 			outFrames[i].graphicsCommandBuffer = commandBuffers[i];
-
+			outFrames[i].frameBuffer = inDevice.getBuffer(inDevice.getFrameBufferHandle(i));
+			outFrames[i].materialBuffer = inDevice.getBuffer(inDevice.getMaterialBufferHandle(i));
+				
 			VkResult result = vkCreateSemaphore(inDevice.getDevice(), &semaphoreInfo, nullptr, &outFrames[i].imageAvailable);
 			if (result != VK_SUCCESS)
 			{
@@ -258,7 +260,7 @@ void RenderBackend::render(Scene& inScene)
 	VulkanCommandSubmitter::Config submitterConfig =
 	{ 
 		*render::g_commandRecorder,
-		*render::g_device, 
+		*render::g_device,
 		impl->swapchain,
 		impl->geometryRenderPass, 
 		currentFrame, 

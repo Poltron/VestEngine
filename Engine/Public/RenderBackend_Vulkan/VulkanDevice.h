@@ -21,6 +21,8 @@ class VulkanInstance;
 struct VulkanFrame
 {
 	VkCommandBuffer graphicsCommandBuffer;
+	VulkanBuffer& frameBuffer;
+	VulkanBuffer& materialBuffer;
 	VkSemaphore imageAvailable;
 	VkSemaphore renderFinished;
 	VkFence inFlight;
@@ -60,24 +62,22 @@ class VulkanDevice : public RHIDevice
 
 	QueueFamilyIndices queueFamilyIndices;
 	std::vector<VulkanCommandQueue> commandQueues;
-
-	std::vector<VulkanBuffer> buffers;
-	std::vector<VulkanImage> images;
-	VkSampler sampler;
 	
 	VulkanDescriptorPool descriptorPool;
+
+	VkSampler sampler;
+	std::vector<VulkanBuffer> buffers;
+	std::vector<VulkanImage> images;
 
 	uint32_t minUniformBufferOffsetAlignment;
 	uint32_t maxUniformBufferRange;
 
 	std::vector<GPUAllocHandle> frameDataBuffers;
+	std::vector<VkDescriptorSet> frameDataBufferDescriptorSets;
 	std::vector<GPUAllocHandle> materialDataBuffers;
+	std::vector<VkDescriptorSet> materialDataBufferDescriptorSets;
 
 	uint8_t nextTextureAvailableSlot;
-
-	std::vector<VkDescriptorSet> frameDataBufferDescriptorSets;
-	VkDescriptorSetLayout frameDataBufferLayout;
-
 	std::vector<VkDescriptorSet> textureDescriptorSets;
 	VkDescriptorSetLayout textureDescriptorSetLayout;
 
@@ -94,15 +94,15 @@ public:
 	VulkanCommandQueue& getPresentVulkanCommandQueue() { return commandQueues[(uint8_t)EQueueFamily::PRESENT]; }
 	VulkanCommandQueue& getTransferCommandQueue() { return commandQueues[(uint8_t)EQueueFamily::TRANSFER]; }
 
-	uint8_t getFrameBufferCount() const { return (uint8_t)frameDataBuffers.size(); }
 	const std::vector<GPUAllocHandle>& getFrameBufferHandles() const { return frameDataBuffers; }
-	GPUAllocHandle getFrameBufferHandle(uint32_t inFrameIndex) const { return frameDataBuffers[inFrameIndex]; }
-	VkDescriptorSet getFrameBufferDescriptorSet(uint32_t inFrameIndex) const { return frameDataBufferDescriptorSets[inFrameIndex]; }
+	GPUAllocHandle getFrameBufferHandle(uint32_t inFrame) const { return frameDataBuffers[inFrame]; }
+	VkDescriptorSet getFrameBufferDescriptorSet(uint32_t inFrame) const { return frameDataBufferDescriptorSets[inFrame]; }
 
 	VkDescriptorSet getTextureDescriptorSet(uint32_t inHandle) const { return textureDescriptorSets[inHandle]; }
 	VkDescriptorSetLayout getTextureDescriptorSetLayout() const { return textureDescriptorSetLayout; }
 
-	GPUAllocHandle getMaterialBufferHandle() const { return materialDataBuffers[0]; }
+	GPUAllocHandle getMaterialBufferHandle(uint32_t inFrame) const { return materialDataBuffers[inFrame]; }
+	VkDescriptorSet getMaterialBufferDescriptorSet(uint32_t inHandle, uint32_t inFrame) const { return materialDataBufferDescriptorSets[inHandle + inFrame]; }
 
 	const Shader& getShader(uint32_t inHandle) const { return shaders[inHandle]; }
 	const VulkanPipeline& getPipeline(uint32_t inHandle) const { return pipelines[inHandle]; }

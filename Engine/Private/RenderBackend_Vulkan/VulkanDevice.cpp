@@ -89,13 +89,18 @@ bool VulkanDevice::initialize(const VulkanInstance& inInstance, VkSurfaceKHR inS
 		return false;
 	}
 
-	// persistent buffers, sampler, texture descriptor set
-	constexpr uint8_t frameDataBufferCount = renderConfig::getFrameCount();
-	if (!createUniformBuffers(frameDataBufferCount, renderConfig::getFrameBufferSize(), frameDataBuffers))
+	// frame data - material data, no fixed descriptor set since their layout changes depending on shaders
+	if (!createUniformBuffers(renderConfig::getFrameCount(), renderConfig::getFrameBufferSize(), frameDataBuffers))
 	{
 		return false;
 	}
 
+	if (!createUniformBuffers(renderConfig::getFrameCount(), renderConfig::getMaterialBufferSize(), materialDataBuffers))
+	{
+		return false;
+	}
+
+	// texture data
 	if (!createTextureSampler())
 	{
 		return false;
@@ -109,12 +114,6 @@ bool VulkanDevice::initialize(const VulkanInstance& inInstance, VkSurfaceKHR inS
 	}
 
 	if (!descriptorPool.createDescriptorSets(*this, textureDescriptorSetCount, textureLayoutElements, textureDescriptorSetLayout, textureDescriptorSets))
-	{
-		return false;
-	}
-
-	constexpr uint8_t materialBufferCount = 1;
-	if (!createUniformBuffers(materialBufferCount, renderConfig::getMaterialBufferSize(), materialDataBuffers))
 	{
 		return false;
 	}
@@ -198,6 +197,8 @@ uint32_t VulkanDevice::findPipeline(size_t inHash)
 
 uint32_t VulkanDevice::createPipeline(const PipelineDesc& inDesc)
 {
+	uint8_t frameBufferCount = (uint8_t)frameDataBuffers.size();
+
 	std::vector<VkPushConstantRange> pushConstantRanges;
 	std::vector<VkShaderModule> shaderModules(2, VK_NULL_HANDLE);
 	uint32_t vertexInputSize = 0;
@@ -227,12 +228,12 @@ uint32_t VulkanDevice::createPipeline(const PipelineDesc& inDesc)
 
 		if (shader.bCameraBlock)
 		{
-			VulkanDescriptorPool::appendFrameDescriptorSetLayoutElement(0, shader.stage, getFrameBufferHandle(0).id, sizeof(CameraBlockData), getFrameBufferCount(), frameSetLayoutElements);
+			VulkanDescriptorPool::appendFrameDescriptorSetLayoutElement(0, shader.stage, getFrameBufferHandle(0).id, sizeof(CameraBlockData), frameBufferCount, frameSetLayoutElements);
 		}
 
 		if (shader.bLightBlock)
 		{
-			VulkanDescriptorPool::appendFrameDescriptorSetLayoutElement(1, shader.stage, getFrameBufferHandle(0).id, sizeof(LightBlockData), getFrameBufferCount(), frameSetLayoutElements);
+			VulkanDescriptorPool::appendFrameDescriptorSetLayoutElement(1, shader.stage, getFrameBufferHandle(0).id, sizeof(LightBlockData), frameBufferCount, frameSetLayoutElements);
 		}
 
 		if (shader.stage == EShaderStageFlagBits::VERTEX)
@@ -289,7 +290,7 @@ uint32_t VulkanDevice::createPipeline(const PipelineDesc& inDesc)
 	// todo: split here ? 
 	uint32_t pipelineHandle =  (uint32_t)pipelines.size() - 1;
 	std::vector<VkDescriptorSet> frameSets;
-	if (!getDescriptorPool().createDescriptorSets(*this, getFrameBufferCount(), frameSetLayoutElements, descriptorSetLayouts[(size_t)EDescriptorSet::FRAME], frameSets))
+	if (!getDescriptorPool().createDescriptorSets(*this, frameBufferCount, frameSetLayoutElements, descriptorSetLayouts[(size_t)EDescriptorSet::FRAME], frameSets))
 	{
 		std::cerr << "Error: Pipeline " << pipelineHandle << " createDescriptorSets frame failed" << std::endl;
 		return pipelineHandle;
@@ -308,8 +309,13 @@ uint32_t VulkanDevice::createPipeline(const PipelineDesc& inDesc)
 
 BufferHandle VulkanDevice::reserveMaterialBuffer(void* inData, uint32_t inSize)
 {
-	// TODO
-	return 0;
+	BufferHandle handle;
+	for (uint8_t i = 0; i < materialDataBuffers.size(); ++i)
+	{
+		VulkanBuffer& buffer = getBuffer(materialDataBuffers[i]);
+		handle = buffer.push_back(inData, inSize, minUniformBufferOffsetAlignment);
+	}
+	return handle;
 }
 
 //////////////

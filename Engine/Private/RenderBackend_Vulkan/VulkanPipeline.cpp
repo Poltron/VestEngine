@@ -84,8 +84,8 @@ VulkanPipeline::VulkanPipeline(VkDevice inDevice
 {
 	device = inDevice;
 	
-	// note: quick hack, material data is always set #2. to update when doing debug shapes ?
-	materialDescriptorSetLayout = inDescriptorSetLayouts[2];
+	frameDescriptorSetLayout = inDescriptorSetLayouts[(uint8_t)EDescriptorSet::FRAME];
+	materialDescriptorSetLayout = inDescriptorSetLayouts[(uint8_t)EDescriptorSet::MATERIAL];
 
 	if (!createPipelineLayout(inDescriptorSetLayouts, inPushConstantRanges, pipelineLayout))
 	{

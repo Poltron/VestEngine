@@ -11,15 +11,14 @@ class VulkanPipeline
 {
 	VkDevice device;
 
-	VkPipelineLayout pipelineLayout;
 	VkPipeline pipeline;
-	VkDescriptorSetLayout materialDescriptorSetLayout;
+	VkPipelineLayout pipelineLayout;
 
 	size_t hash;
 
 public:
-	VkPipelineLayout getPipelineLayout() const { return pipelineLayout; }
 	VkPipeline getPipeline() const { return pipeline; }
+	VkPipelineLayout getPipelineLayout() const { return pipelineLayout; }
 	size_t getHash() const { return hash; }
 
 	VulkanPipeline() = delete;

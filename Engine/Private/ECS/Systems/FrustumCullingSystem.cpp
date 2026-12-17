@@ -2,12 +2,12 @@
 
 #include "tracy/Tracy.hpp"
 
-#include "Camera.h"
 #include "Core/Engine.h"
 #include "Core/Maths.h"
 #include "Core/Scene.h"
 #include "ECS/Components/TransformComponent.h"
 #include "ECS/Components/SphereColliderComponent.h"
+#include "Render/Camera.h"
 #include "Render/Renderer.h"
 
 namespace
