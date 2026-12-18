@@ -91,8 +91,7 @@ void Renderer::updateDirtyMaterials(Scene& inScene, std::vector<RenderedItem>& i
 			continue;
 		}
 
-		// TODO
-		proxy.getMaterialBufferHandle();
+
 	}
 }
 
@@ -249,29 +248,14 @@ void Renderer::loadDefaultMaterials()
 	std::cout << "Loaded default shaders successfully." << std::endl;
 }
 
-void Renderer::loadMaterial(const Material& inMaterial)
-{
-	uint32_t vert = render::getDevice()->getShader(inMaterial.getVertex());
-	if (vert == UINT32_MAX)
-	{
-		vert = render::getDevice()->compileShader(inMaterial.getFragment(), EShaderStageFlagBits::FRAGMENT);
-	}
-
-	uint32_t frag = render::getDevice()->getShader(inMaterial.getFragment());
-	if (frag == UINT32_MAX)
-	{
-		frag = render::getDevice()->compileShader(inMaterial.getVertex(), EShaderStageFlagBits::VERTEX);
-	}
-}
-
 void Renderer::updateDebugShapes(Scene& inScene, double inDeltaTime)
 {
 	debugShapeSubRenderer.updateDebugShapes(inScene, inDeltaTime);
 }
 
-GPUProxyHandle Renderer::createMaterialProxy(ResourceHandle inHandle, void* inData, uint32_t inSize)
+GPUProxyHandle Renderer::createMaterialProxy(const Material& inMaterial, ResourceHandle inMatInstanceHandle, void* inData, uint32_t inSize)
 {
-	materialProxies.emplace_back(inHandle, inData, inSize);
+	materialProxies.emplace_back(inMaterial, inMatInstanceHandle, inData, inSize);
 	return GPUProxyHandle((uint32_t)materialProxies.size() - 1);
 }
 

@@ -9,7 +9,7 @@ MaterialInstance::MaterialInstance(const Material* inParent, ResourceHandle inPa
 {
 	parameters = inParent->getParameters();
 	// todo: compute size from parameters
-	proxyHandle = render::getRenderer()->createMaterialProxy(inParentHandle, nullptr, 0);
+	proxyHandle = render::getRenderer()->createMaterialProxy(*inParent, inParentHandle, nullptr, 0);
 }
 
 MaterialInstance::~MaterialInstance()

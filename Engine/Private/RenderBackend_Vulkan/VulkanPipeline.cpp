@@ -18,7 +18,68 @@ namespace
 		return bindingDescription;
 	}
 
-	VkFormat getFormat(EDataFormat inFormat)
+	VkPolygonMode getVkPolygonMode(EPolygonMode inPolygonMode)
+	{
+		switch (inPolygonMode)
+		{
+		case EPolygonMode::POINT:
+			return VkPolygonMode::VK_POLYGON_MODE_POINT;
+		case EPolygonMode::LINE:
+			return VkPolygonMode::VK_POLYGON_MODE_LINE;
+		case EPolygonMode::FILL:
+			return VkPolygonMode::VK_POLYGON_MODE_FILL;
+		}
+		
+		assert(false);
+		return VkPolygonMode::VK_POLYGON_MODE_MAX_ENUM;
+	}
+
+	VkFrontFace getVkFrontFace(EFrontFace inFrontFace)
+	{
+		switch (inFrontFace)
+		{
+		case EFrontFace::COUNTER_CLOCKWISE:
+			return VkFrontFace::VK_FRONT_FACE_COUNTER_CLOCKWISE;
+		case EFrontFace::CLOCKWISE:
+			return VkFrontFace::VK_FRONT_FACE_CLOCKWISE;
+		}
+
+		assert(false);
+		return VkFrontFace::VK_FRONT_FACE_MAX_ENUM;
+	}
+
+	VkCullModeFlagBits getVkCullingMode(ECullingMode inCullingMode)
+	{
+		switch (inCullingMode)
+		{
+		case ECullingMode::FRONT:
+			return VkCullModeFlagBits::VK_CULL_MODE_FRONT_BIT;
+		case ECullingMode::BACK:
+			return VkCullModeFlagBits::VK_CULL_MODE_BACK_BIT;
+		case ECullingMode::FRONT_AND_BACK:
+			return VkCullModeFlagBits::VK_CULL_MODE_FRONT_AND_BACK;
+		}
+
+		assert(false);
+		return VkCullModeFlagBits::VK_CULL_MODE_FLAG_BITS_MAX_ENUM;
+	}
+
+	VkPrimitiveTopology getVkPrimitiveTopology(EPrimitiveTopology inTopology)
+	{
+		switch (inTopology)
+		{
+		case EPrimitiveTopology::POINT_LIST:
+			return VkPrimitiveTopology::VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
+		case EPrimitiveTopology::LINE_LIST:
+			return VkPrimitiveTopology::VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
+		case EPrimitiveTopology::TRIANGLE_LIST:
+			return VkPrimitiveTopology::VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+		}
+		assert(false);
+		return VkPrimitiveTopology::VK_PRIMITIVE_TOPOLOGY_MAX_ENUM;
+	}
+
+	VkFormat getVkFormat(EDataFormat inFormat)
 	{
 		switch (inFormat)
 		{
@@ -40,17 +101,36 @@ namespace
 		return VkFormat::VK_FORMAT_UNDEFINED;
 	}
 
-	void createVkInputAttributeDescriptions(const std::vector<VertexInputAttribute>& inVertexInputAttributes, uint32_t inBinding, std::vector<VkVertexInputAttributeDescription>& outVkVertexInputAttributeription)
+	uint32_t getFormatSize(EDataFormat inFormat)
 	{
-		outVkVertexInputAttributeription.clear();
+		switch (inFormat)
+		{
+			case EDataFormat::R32G32B32A32:
+				return sizeof(glm::vec4);
+			case EDataFormat::R32G32B32:
+				return sizeof(glm::vec3);
+			case EDataFormat::R32G32:
+				return sizeof(glm::vec2);
+			case EDataFormat::R32:
+				return sizeof(float);
+		}
+		ensure(false);
+		return 0;
+	}
+
+	void createVkInputAttributeDescriptions(const std::vector<VertexInputAttribute>& inVertexInputAttributes, uint32_t inBinding, std::vector<VkVertexInputAttributeDescription>& outVkVertexInputAttributes, uint32_t& outVertexInputSize)
+	{
+		outVkVertexInputAttributes.clear();
 		for (uint32_t i = 0; i < inVertexInputAttributes.size(); ++i)
 		{
+			outVertexInputSize += getFormatSize(inVertexInputAttributes[i].format);
+
 			VkVertexInputAttributeDescription vkElement{};
 			vkElement.binding = inBinding;
 			vkElement.location = i;
-			vkElement.format = getFormat(inVertexInputAttributes[i].format);
+			vkElement.format = getVkFormat(inVertexInputAttributes[i].format);
 			vkElement.offset = inVertexInputAttributes[i].offset;
-			outVkVertexInputAttributeription.push_back(vkElement);
+			outVkVertexInputAttributes.push_back(vkElement);
 		}
 	}
 
@@ -76,23 +156,19 @@ VulkanPipeline::VulkanPipeline(VkDevice inDevice
 	, const std::vector<VkPushConstantRange>& inPushConstantRanges
 	, const std::vector<VkShaderModule>& inShaderModules
 	, const std::vector<VertexInputAttribute>& inVertexInputAttributes
-	, uint32_t inVertexSize
 	, VkExtent2D inSwapchainExtent
 	, EPrimitiveTopology inTopology
 	, RasterizationState inRasterization
 	, VkRenderPass inRenderPass)
 {
 	device = inDevice;
-	
-	frameDescriptorSetLayout = inDescriptorSetLayouts[(uint8_t)EDescriptorSet::FRAME];
-	materialDescriptorSetLayout = inDescriptorSetLayouts[(uint8_t)EDescriptorSet::MATERIAL];
 
 	if (!createPipelineLayout(inDescriptorSetLayouts, inPushConstantRanges, pipelineLayout))
 	{
 		return;
 	}
 
-	if (!createPipeline(inShaderModules, inVertexInputAttributes, inVertexSize, inSwapchainExtent, inTopology, inRasterization, inRenderPass, pipeline))
+	if (!createPipeline(inShaderModules, inVertexInputAttributes, inSwapchainExtent, inTopology, inRasterization, inRenderPass, pipeline))
 	{
 		return;
 	}
@@ -126,33 +202,32 @@ bool VulkanPipeline::createPipelineLayout(const std::vector<VkDescriptorSetLayou
 
 bool VulkanPipeline::createPipeline(const std::vector<VkShaderModule>& inShaderModules
 	, const std::vector<VertexInputAttribute>& inVertexInputAttributes
-	, uint32_t inVertexSize
 	, VkExtent2D inSwapchainExtent
 	, EPrimitiveTopology inTopology
 	, RasterizationState inRasterization
 	, VkRenderPass inRenderPass
 	, VkPipeline& outPipeline)
 {
-	uint32_t binding = 0;
-
 	std::vector<VkPipelineShaderStageCreateInfo> vkShaderStages;
 	createVkPipelineShaderStageCreateInfos(inShaderModules, vkShaderStages);
 
 	VkPipelineVertexInputStateCreateInfo vertexInputInfo{};
 	vertexInputInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
 
-	VkVertexInputBindingDescription bindingDescription = createVkVertexInputBindingDescription(binding, inVertexSize);
-	vertexInputInfo.vertexBindingDescriptionCount = 1;
-	vertexInputInfo.pVertexBindingDescriptions = &bindingDescription;
-
+	uint32_t vertexInputBinding = 0;
+	uint32_t vertexInputSize = 0;
 	std::vector<VkVertexInputAttributeDescription> vkInputAttributeDescriptions;
-	createVkInputAttributeDescriptions(inVertexInputAttributes, binding, vkInputAttributeDescriptions);
+	createVkInputAttributeDescriptions(inVertexInputAttributes, vertexInputBinding, vkInputAttributeDescriptions, vertexInputSize);
 	vertexInputInfo.vertexAttributeDescriptionCount = (uint32_t)vkInputAttributeDescriptions.size();
 	vertexInputInfo.pVertexAttributeDescriptions = vkInputAttributeDescriptions.data();
 
+	VkVertexInputBindingDescription bindingDescription = createVkVertexInputBindingDescription(vertexInputBinding, vertexInputSize);
+	vertexInputInfo.vertexBindingDescriptionCount = 1;
+	vertexInputInfo.pVertexBindingDescriptions = &bindingDescription;
+
 	VkPipelineInputAssemblyStateCreateInfo inputAssembly{};
 	inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-	inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+	inputAssembly.topology = getVkPrimitiveTopology(inTopology);
 	inputAssembly.primitiveRestartEnable = VK_FALSE;
 
 	VkViewport viewport{};
@@ -189,10 +264,10 @@ bool VulkanPipeline::createPipeline(const std::vector<VkShaderModule>& inShaderM
 	rasterizer.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
 	rasterizer.depthClampEnable = VK_FALSE;
 	rasterizer.rasterizerDiscardEnable = VK_FALSE;
-	rasterizer.polygonMode = VK_POLYGON_MODE_FILL;
+	rasterizer.polygonMode = getVkPolygonMode(inRasterization.polygonMode);
 	rasterizer.lineWidth = 1.0f;
-	rasterizer.cullMode = VK_CULL_MODE_BACK_BIT;
-	rasterizer.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+	rasterizer.cullMode = getVkCullingMode(inRasterization.cullingMode);
+	rasterizer.frontFace = getVkFrontFace(inRasterization.frontFace);
 	rasterizer.depthBiasEnable = VK_FALSE;
 	rasterizer.depthBiasConstantFactor = 0.0f; // Optional
 	rasterizer.depthBiasClamp = 0.0f; // Optional

@@ -9,8 +9,6 @@
 #include "Render/Vertex.h"
 #include "Render/Resources/TextureProxy.h"
 
-#define MAXSHADERSCOUNT 2
-
 enum class ERenderPass : uint8_t
 {
 	GEOMETRY = 0,
@@ -36,6 +34,7 @@ enum class ECullingMode : uint8_t
 {
 	FRONT = 0,
 	BACK,
+	FRONT_AND_BACK
 };
 
 enum class EFrontFace : uint8_t
@@ -60,11 +59,11 @@ struct PipelineDesc
 	uint32_t width;
 	uint32_t height;
 
-	std::array<uint32_t, MAXSHADERSCOUNT> shaders;
+	uint32_t shaderProgram;
 
 	std::vector<VertexInputAttribute> vertexInputs;
-	std::vector<ShaderParameter> parameters;
-
+	std::vector<ShaderParameter> bindings;
+	std::vector<ShaderParameter> pushConstants;
 };
 
 template<>
@@ -77,8 +76,7 @@ struct std::hash<PipelineDesc>
 			^ (uint32_t)inPipelineState.rasterizationState.frontFace << 2
 			^ (uint32_t)inPipelineState.rasterizationState.polygonMode << 3
 			^ (uint32_t)inPipelineState.renderPass << 4
-			^ (uint32_t)inPipelineState.shaders[0] << 5
-			^ (uint32_t)inPipelineState.shaders[1] << 6);
+			^ (uint32_t)inPipelineState.shaderProgram << 5);
 
 		// add vertexInputAttributes
 		// add parameters

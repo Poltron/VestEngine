@@ -25,10 +25,7 @@ public:
 	virtual GPUAllocHandle createAndFillBuffer(size_t inSize, void* inData, EBufferType inType) = 0;
 	virtual void destroyBuffer(GPUAllocHandle inHandle) = 0;
 
-	virtual uint32_t getShader(std::string_view inPath) = 0;
-	virtual uint32_t compileShader(std::string_view inPath, EShaderStageFlagBits inShaderStage) = 0;
-	virtual uint32_t findPipeline(size_t inHash) = 0;
-	virtual uint32_t createPipeline(const PipelineDesc& inDesc) = 0;
-
+	virtual uint32_t compileShaderProgram(std::array<std::string_view, 2> inShaders);
+	virtual void createMaterialData(void* inData, uint32_t inSize, ) = 0;
 	virtual BufferHandle reserveMaterialBuffer(void* inData, uint32_t inSize) = 0;
 };

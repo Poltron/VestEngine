@@ -12,9 +12,8 @@ struct VkShaderStageInfo
 
 namespace shader
 {
-	VkPrimitiveTopology getVkPrimitiveTopology(EPrimitiveTopology inTopology);
 	VkShaderStageFlags getVkShaderStageFlags(ShaderStageFlags inShaderStageFlags);
 
-	void extractShaderParameters(const std::vector<char>& inBytes, Shader& outShaderParameters);
+	void extractShaderStructure(const std::vector<char>& inBytes, Shader& outShader);
 	bool createVkShaderModule(VkDevice inDevice, const std::vector<char>& inCode, VkShaderModule& outShaderModule);
 }

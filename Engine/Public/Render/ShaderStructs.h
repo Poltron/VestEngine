@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 
 #include "Core/Ensure.h"
@@ -12,6 +13,8 @@ typedef VkShaderModule CompiledShaderHandle;
 #elif defined(RENDER_OPENGL)
 typedef GLuint CompiledShaderHandle;
 #endif
+
+#define MAXSHADERSCOUNT 2
 
 enum EShaderStageFlagBits : uint8_t
 {
@@ -27,19 +30,11 @@ struct ShaderStageInfo
 };
 typedef uint8_t ShaderStageFlags;
 
-enum class EShaderParameterType : uint8_t
-{
-	UINT,
-	FLOAT,
-	VEC3,
-	VEC4,
-	MAT4
-};
-
 struct ShaderParameter
 {
-	EShaderParameterType type;
+	//todo: replace by inplace_string
 	std::string name;
+	uint32_t size;
 	uint32_t offset;
 };
 
@@ -75,7 +70,7 @@ struct ShaderParameters
 
 		// note: parameter not found
 		ensure(false);
-		return UINT32_MAX;
+		return GPURESOURCE_INVALID_ID;
 	}
 };
 
@@ -97,16 +92,18 @@ struct VertexInputAttribute
 	{ }
 };
 
+// todo: move to backend
 struct Shader
 {
+	// todo: remove path ?
 	std::string_view path;
 	CompiledShaderHandle handle;
 
-	std::vector<VertexInputAttribute> vertexInputs;
-	uint32_t vertexSize;
-	uint32_t parametersSize;
-	std::vector<ShaderParameter> parameters;
+	std::vector<VertexInputAttribute> vertexInputAttributes;
+	std::vector<ShaderParameter> bindings;
 	std::vector<ShaderParameter> pushConstants;
+	uint32_t vertexInputSize;
+	uint32_t bindingsSize;
 	uint32_t pushConstantsSize;
 
 	EShaderStageFlagBits stage;

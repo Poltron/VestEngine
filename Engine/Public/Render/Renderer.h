@@ -68,7 +68,7 @@ public:
 
 	void updateDebugShapes(Scene& inScene, double inDeltaTime);
 
-	GPUProxyHandle createMaterialProxy(ResourceHandle inHandle, void* inData, uint32_t inSize);
+	GPUProxyHandle createMaterialProxy(const Material& inMaterial, ResourceHandle inMatInstanceHandle, void* inData, uint32_t inSize);
 	void destroyMaterialProxy(GPUProxyHandle inProxyHandle);
 	GPUProxyHandle createMeshProxy(const Mesh* inMesh);
 	void destroyMeshProxy(GPUProxyHandle inProxyHandle);
@@ -84,7 +84,6 @@ private:
 //
 public:
 	void loadDefaultMaterials();
-	void loadMaterial(const Material& inMaterial);
 	void updateLightParameters(Scene& inScene);
 };
 

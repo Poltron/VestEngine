@@ -6,6 +6,7 @@
 
 #include "Core/Allocators/Memory.h"
 
+//todo : use alignment
 class LinearAllocator
 {
 	size_t capacity = 0;
@@ -73,17 +74,27 @@ public:
 		alignment = inAlignment;
 	}
 
-	size_t create(size_t inAllocationSize)
+	size_t create(size_t inSize)
 	{
-		assert(top + inAllocationSize < capacity);
+		assert(top + inSize < capacity);
+
+		size_t offset = top;
+		top += inSize;
+		return offset;
+	}
+
+	size_t createAndFill(size_t inSize, void* inData)
+	{
+		assert(top + inSize < capacity);
 
 		size_t newAllocOffset = top;
-		top += inAllocationSize;
+		top += inSize;
 		return newAllocOffset;
 	}
 
 	void fill(size_t inOffset, const void* inData, size_t inSize)
 	{
+		assert(inOffset + inSize < top);
 		assert(inOffset + inSize < capacity);
 		memcpy(get(inOffset), inData, inSize);
 	}

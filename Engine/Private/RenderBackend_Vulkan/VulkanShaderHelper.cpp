@@ -43,22 +43,24 @@ namespace
 		{
 			case SpvOpTypeMatrix:
 			{
-				outParameter = { EShaderParameterType::MAT4, inBlock.name, outCumulatedOffset };
-				outCumulatedOffset += sizeof(glm::mat4);
+				outParameter = { inBlock.name, sizeof(glm::mat4), outCumulatedOffset};
 				break;
 			}
 			case SpvOpTypeVector:
 			{
 				if (inBlock.numeric.vector.component_count == 4)
 				{
-					outParameter = { EShaderParameterType::VEC4, inBlock.name, outCumulatedOffset };
-					outCumulatedOffset += sizeof(glm::vec4);
+					outParameter = { inBlock.name, sizeof(glm::vec4), outCumulatedOffset };
 					break;
 				}
 				else if (inBlock.numeric.vector.component_count == 3)
 				{
-					outParameter = { EShaderParameterType::VEC3, inBlock.name, outCumulatedOffset };
-					outCumulatedOffset += sizeof(glm::vec3);
+					outParameter = { inBlock.name, sizeof(glm::vec3), outCumulatedOffset };
+					break;
+				}
+				else if (inBlock.numeric.vector.component_count == 2)
+				{
+					outParameter = { inBlock.name, sizeof(glm::vec2), outCumulatedOffset };
 					break;
 				}
 				else
@@ -69,20 +71,19 @@ namespace
 			}
 			case SpvOpTypeFloat:
 			{
-				outParameter = { EShaderParameterType::FLOAT, inBlock.name, outCumulatedOffset };
-				outCumulatedOffset += sizeof(float);
+				outParameter = { inBlock.name, sizeof(float), outCumulatedOffset };
 				break;
 			}
 			case SpvOpTypeInt:
 			{
-				outParameter = { EShaderParameterType::UINT, inBlock.name, outCumulatedOffset };
-				outCumulatedOffset += sizeof(uint32_t);
+				outParameter = { inBlock.name, sizeof(uint32_t), outCumulatedOffset };
 				break;
 			}
 		}
+		outCumulatedOffset += outParameter.size;
 	}
 
-	void extractDescriptorSetBindings(SpvReflectShaderModule& module, Shader& outShader)
+	void extractShaderParameters(SpvReflectShaderModule& module, Shader& outShader)
 	{
 		// todo:
 		// - extract descriptor sets used
@@ -124,12 +125,12 @@ namespace
 
 			if (std::strcmp(binding.name, "materialData") == 0)
 			{
-				outShader.parameters.resize((size_t)block.member_count);
+				outShader.bindings.resize((size_t)block.member_count);
 
 				for (size_t j = 0; j < block.member_count; ++j)
 				{
 					SpvReflectBlockVariable& member = block.members[j];
-					fillShaderParameterFromSpvBlockVariable(member, outShader.parametersSize, outShader.parameters[j]);
+					fillShaderParameterFromSpvBlockVariable(member, outShader.bindingsSize, outShader.bindings[j]);
 
 					std::cout << member.name << " " << member.type_description->struct_member_name << "" << member.offset << std::endl;
 				}
@@ -172,24 +173,6 @@ namespace
 
 namespace shader
 {
-	VkPrimitiveTopology getVkPrimitiveMode(EPrimitiveTopology inTopology)
-	{
-		switch (inTopology)
-		{
-		case EPrimitiveTopology::POINT_LIST:
-			return VkPrimitiveTopology::VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
-			break;
-		case EPrimitiveTopology::LINE_LIST:
-			return VkPrimitiveTopology::VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
-			break;
-		case EPrimitiveTopology::TRIANGLE_LIST:
-			return VkPrimitiveTopology::VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-			break;
-		}
-		ensure(false);
-		return VkPrimitiveTopology::VK_PRIMITIVE_TOPOLOGY_MAX_ENUM;
-	}
-
 	VkShaderStageFlags getVkShaderStageFlags(ShaderStageFlags inShaderStageFlags)
 	{
 		VkShaderStageFlags shader = 0;
@@ -204,14 +187,14 @@ namespace shader
 		return shader;
 	}
 
-	void extractShaderParameters(const std::vector<char>& inBytes, Shader& outShader)
+	void extractShaderStructure(const std::vector<char>& inBytes, Shader& outShader)
 	{
 		SpvReflectShaderModule module;
 		SpvReflectResult result = spvReflectCreateShaderModule(inBytes.size(), inBytes.data(), &module);
 		assert(result == SPV_REFLECT_RESULT_SUCCESS);
 		
-		extractVertexInputs(module, outShader.vertexInputs, outShader.vertexSize);
-		extractDescriptorSetBindings(module, outShader);
+		extractVertexInputs(module, outShader.vertexInputAttributes, outShader.vertexInputSize);
+		extractShaderParameters(module, outShader);
 		extractPushConstants(module, outShader.pushConstants, outShader.pushConstantsSize);
 
 		spvReflectDestroyShaderModule(&module);

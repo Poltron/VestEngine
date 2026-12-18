@@ -35,7 +35,6 @@
 #include "RenderBackend_Vulkan/VulkanCommandSubmitter.h"
 #include "RenderBackend_Vulkan/VulkanBuffer.h"
 #include "RenderBackend_Vulkan/VulkanDevice.h"
-#include "RenderBackend_Vulkan/VulkanGeometryRenderPass.h"
 #include "RenderBackend_Vulkan/VulkanImage.h"
 #include "RenderBackend_Vulkan/VulkanInstance.h"
 #include "RenderBackend_Vulkan/VulkanPipeline.h"
@@ -91,17 +90,15 @@ struct RenderBackend::Impl
 	VulkanDevice device;
 	VulkanSwapchain swapchain;
 	
-	std::array<VulkanFrame, renderConfig::getFrameCount()> frames;
+	std::array<VulkanFrame, FRAME_COUNT> frames;
 	uint32_t currentFrameId = 0;
-
-	VulkanGeometryRenderPass geometryRenderPass;
 
 	bool bFramebufferResized = false;
 };
 
 namespace
 {
-	bool createFrames(VulkanDevice& inDevice, std::array<VulkanFrame, renderConfig::getFrameCount()>& outFrames)
+	bool createFrames(VulkanDevice& inDevice, std::array<VulkanFrame, FRAME_COUNT>& outFrames)
 	{
 		VkSemaphoreCreateInfo semaphoreInfo{};
 		semaphoreInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
@@ -111,16 +108,16 @@ namespace
 		fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
 
 		std::vector<VkCommandBuffer> commandBuffers;
-		if (!inDevice.getGraphicsCommandQueue().createCommandBuffers(renderConfig::getFrameCount(), commandBuffers))
+		if (!inDevice.getGraphicsCommandQueue().createCommandBuffers(FRAME_COUNT, commandBuffers))
 		{
 			return false;
 		}
 
-		for (size_t i = 0; i < renderConfig::getFrameCount(); ++i)
+		for (size_t i = 0; i < FRAME_COUNT; ++i)
 		{
 			outFrames[i].graphicsCommandBuffer = commandBuffers[i];
-			outFrames[i].frameBuffer = inDevice.getBuffer(inDevice.getFrameBufferHandle(i));
-			outFrames[i].materialBuffer = inDevice.getBuffer(inDevice.getMaterialBufferHandle(i));
+			outFrames[i].frameBuffer = &inDevice.getBuffer(inDevice.getFrameBufferHandle(i));
+			outFrames[i].materialBuffer = &inDevice.getBuffer(inDevice.getMaterialBufferHandle(i));
 				
 			VkResult result = vkCreateSemaphore(inDevice.getDevice(), &semaphoreInfo, nullptr, &outFrames[i].imageAvailable);
 			if (result != VK_SUCCESS)
@@ -147,15 +144,15 @@ namespace
 		return true;
 	}
 
-	void recreateSwapchain(VulkanDevice& inDevice, VkSurfaceKHR inSurface, VulkanSwapchain& inSwapchain, VulkanGeometryRenderPass& inRenderPass)
+	void recreateSwapchain(VulkanDevice& inDevice, VkSurfaceKHR inSurface, VulkanSwapchain& inSwapchain)
 	{
 		vkDeviceWaitIdle(inDevice.getDevice());
 
-		inRenderPass.free(inDevice);
+		inDevice.freeRenderPasses();
 		inSwapchain.shutdown();
 
 		inSwapchain.initialize(inDevice, inSurface);
-		inRenderPass.initialize(inDevice, inSwapchain);
+		inDevice.initializeRenderPasses(inSwapchain);
 	}
 }
 
@@ -191,13 +188,10 @@ bool RenderBackend::initialize()
 	{
 		return false;
 	}
+	
+	impl->device.initializeRenderPasses(impl->swapchain);
 
 	if (!createFrames(impl->device, impl->frames))
-	{
-		return false;
-	}
-
-	if (!impl->geometryRenderPass.initialize(impl->device, impl->swapchain))
 	{
 		return false;
 	}
@@ -209,9 +203,7 @@ void RenderBackend::shutdown()
 {
 	vkDeviceWaitIdle(impl->device.getDevice());
 
-	impl->geometryRenderPass.free(impl->device);
-
-	for (size_t i = 0; i < renderConfig::getFrameCount(); ++i)
+	for (size_t i = 0; i < FRAME_COUNT; ++i)
 	{
 		vkDestroySemaphore(impl->device.getDevice(), impl->frames[i].imageAvailable, nullptr);
 		vkDestroySemaphore(impl->device.getDevice(), impl->frames[i].renderFinished, nullptr);
@@ -317,7 +309,7 @@ void RenderBackend::render(Scene& inScene)
 	}
 
 	frameNumber++;
-	impl->currentFrameId = frameNumber % renderConfig::getFrameCount();
+	impl->currentFrameId = frameNumber % FRAME_COUNT;
 }
 
 void RenderBackend::clear()

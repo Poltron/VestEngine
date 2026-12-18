@@ -20,10 +20,16 @@ namespace
 	}
 }
 
-VulkanMaterialProxy::VulkanMaterialProxy(ResourceHandle inMatInstanceHandle, void* inData, uint32_t inSize)
+VulkanMaterialProxy::VulkanMaterialProxy(const Material& inMaterial, ResourceHandle inMatInstanceHandle, void* inData, uint32_t inSize)
 	: materialInstance(inMatInstanceHandle)
 {
+	uint32_t shaderProgram = render::getDevice()->compileShaderProgram({ inMaterial.getVertex(), inMaterial.getFragment() });
+	
+	// todo: after this, i should have all descriptor sets + data handles
+	render::getDevice()->createMaterialData(inData, inSize);
+
 	materialBufferHandle = render::getDevice()->reserveMaterialBuffer(inData, inSize);
+	materialDescriptorSetHandle = render::getDevice()->getMaterialDescriptorSet(/*liste des bindings*/);
 	//materialDescriptorSetHandle = render::getRenderBackend()->getDevice().getMaterialInstanceCompatibleDescriptorSet();
 	textureDescriptorSetHandle = 0; // todo
 }
@@ -63,9 +69,4 @@ VulkanMaterialProxy& VulkanMaterialProxy::operator=(VulkanMaterialProxy&& inOthe
 	}
 
 	return *this;
-}
-
-void VulkanMaterialProxy::updateData()
-{
-
 }

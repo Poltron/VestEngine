@@ -7,6 +7,13 @@
 
 class VulkanDevice;
 
+struct ShaderProgram
+{
+	std::array<uint32_t, MAXSHADERSCOUNT> shaders;
+	std::array<VkDescriptorSetLayout, 3> layouts;
+	std::array<VkPushConstantRange, MAXSHADERSCOUNT> pushConstantRanges;
+};
+
 class VulkanPipeline
 {
 	VkDevice device;
@@ -27,7 +34,6 @@ public:
 		, const std::vector<VkPushConstantRange>& inPushConstantRanges
 		, const std::vector<VkShaderModule>& inShaderModules
 		, const std::vector<VertexInputAttribute>& inVertexInputAttributes
-		, uint32_t inVertexSize
 		, VkExtent2D inSwapchainExtent
 		, EPrimitiveTopology inTopology
 		, RasterizationState inRasterization
@@ -40,7 +46,6 @@ private:
 		, VkPipelineLayout& outPipelineLayout);
 	bool createPipeline(const std::vector<VkShaderModule>& inShaderModules
 		, const std::vector<VertexInputAttribute>& inVertexInputAttributes
-		, uint32_t inVertexSize
 		, VkExtent2D inSwapchainExtent
 		, EPrimitiveTopology inTopology
 		, RasterizationState inRasterization

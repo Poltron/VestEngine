@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <variant>
 #include <vector>
 #include <vulkan/vulkan.h>
 
@@ -15,7 +16,7 @@ enum class EDescriptorType : uint8_t
 	UNIFORM_BUFFER,
 	UNIFORM_BUFFER_DYNAMIC,
 	SAMPLER,
-	TEXTURE
+	IMAGE
 };
 
 inline VkDescriptorType getDescriptorType(EDescriptorType inDescriptorType)
@@ -31,7 +32,7 @@ inline VkDescriptorType getDescriptorType(EDescriptorType inDescriptorType)
 	case EDescriptorType::SAMPLER:
 		return VK_DESCRIPTOR_TYPE_SAMPLER;
 		break;
-	case EDescriptorType::TEXTURE:
+	case EDescriptorType::IMAGE:
 		return VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
 		break;
 	}
@@ -54,62 +55,25 @@ enum class EDescriptorSet : uint8_t
 	MAX
 };
 
-struct DescriptorSetLayoutElement
+using DescriptorSetBindingData = std::variant<VkDescriptorBufferInfo, VkDescriptorImageInfo>;
+using DescriptorSetBindingDatas = std::vector<DescriptorSetBindingData>;
+
+struct DescriptorSetLayoutBinding
 {
 	uint32_t binding;
 	EDescriptorType type;
 	ShaderStageFlags stage;
-	// todo: fix this, currently a hack for when we need multiple descriptor sets
-	// ( like for frame buffers ) and its buffer ID just increments with descriptor count
-	bool bPerFrame; 
 	uint32_t descriptorCount;
 	uint32_t dstArrayElement;
-	uint64_t data1;
-	uint64_t data2;
 };
-
-//struct DescriptorSetLayoutElementBufferValue
-//{
-//	GPUAllocHandle bufferHandle = GPUAllocHandle::invalid;
-//	VkDeviceSize dataSize;
-//};
-//
-//struct DescriptorSetLayoutElementTextureValue
-//{
-//	std::array<GPUAllocHandle, renderConfig::getTextureArraySize()> imageHandles;
-//
-//	DescriptorSetLayoutElementTextureValue()
-//		: imageHandles({ GPUAllocHandle::invalid, GPUAllocHandle::invalid, GPUAllocHandle::invalid, GPUAllocHandle::invalid
-//			, GPUAllocHandle::invalid, GPUAllocHandle::invalid, GPUAllocHandle::invalid, GPUAllocHandle::invalid
-//			, GPUAllocHandle::invalid, GPUAllocHandle::invalid, GPUAllocHandle::invalid, GPUAllocHandle::invalid
-//			, GPUAllocHandle::invalid, GPUAllocHandle::invalid, GPUAllocHandle::invalid, GPUAllocHandle::invalid })
-//	{}
-//};
-//
-//struct DescriptorSetLayoutElementSamplerValue
-//{
-//	VkSampler sampler;
-//};
-//
-//struct DescriptorSetLayoutElementValues
-//{
-//	std::vector<DescriptorSetLayoutElementBufferValue> buffers;
-//	std::vector<DescriptorSetLayoutElementTextureValue> textures;
-//	std::vector<DescriptorSetLayoutElementSamplerValue> samplers;
-//
-//	DescriptorSetLayoutElementValues(uint32_t inElementCount, uint32_t inDescriptorCount)
-//	{
-//		buffers.resize(inElementCount * inDescriptorCount);
-//		textures.resize(inElementCount * inDescriptorCount);
-//		samplers.resize(inElementCount * inDescriptorCount);
-//	}
-//};
+using DescriptorSetLayoutBindings = std::vector<DescriptorSetLayoutBinding>;
 
 class VulkanDescriptorPool
 {
 	VkDevice device;
 	VkDescriptorPool pool;
 
+	std::unordered_map<DescriptorSetLayoutBindings, VkDescriptorSetLayout> layouts;
 	std::vector<VkDescriptorSet> sets;
 
 public:
@@ -118,15 +82,19 @@ public:
 	bool initialize(const VulkanDevice& inDevice, const std::vector<DescriptorPoolElement>& inPoolElements, uint32_t inMaxSets);
 	void shutdown();
 
-	bool createDescriptorSetLayout(const std::vector<DescriptorSetLayoutElement>& inLayoutElements
-		, VkDescriptorSetLayout& outDescriptorSetLayout);
-	bool createDescriptorSets(VulkanDevice& inDevice
+	VkDescriptorSetLayout getOrCreateDescriptorSetLayout(const DescriptorSetLayoutBindings& inLayoutBindings);
+	VkDescriptorSetLayout createDescriptorSetLayout(const DescriptorSetLayoutBindings& inLayoutBindings);
+	bool createDescriptorSets(VkDescriptorSetLayout inLayout
+		, const DescriptorSetLayoutBindings& inLayoutBindings
 		, uint8_t inCount
-		, const std::vector<DescriptorSetLayoutElement>& inLayoutElements
-		, VkDescriptorSetLayout inLayout
 		, std::vector<VkDescriptorSet>& outDescriptorSets);
+	bool updateDescriptorSet(VulkanDevice& inDevice
+		, VkDescriptorSet inDescriptorSet
+		, const DescriptorSetLayoutBindings& inLayoutBindings
+		, const DescriptorSetBindingDatas& inBindingDatas);
 	void releaseDescriptorSet(uint32_t inCount, const VkDescriptorSet* inSets);
-	
-	static void appendFrameDescriptorSetLayoutElement(uint32_t inBinding, EShaderStageFlagBits inStage, uint64_t inBufferId, uint32_t inDataSize, uint32_t inFrameCount, std::vector<DescriptorSetLayoutElement>& outLayoutElements);
-	static std::vector<DescriptorSetLayoutElement> getTexturesDescriptorSetLayoutElements(EShaderStageFlagBits inStage, uint32_t inTextureCount, VkSampler inSampler);
+
+	static void createOrUpdateDescriptorSetBinding(DescriptorSetLayoutBindings& outBindings, EDescriptorType inType, uint32_t inBinding, EShaderStageFlagBits inStage, uint32_t inDescriptorCount = 1, uint32_t inDstArrayElement = 0);
+	//static void appendFrameDescriptorSetLayoutBinding(uint32_t inBinding, EShaderStageFlagBits inStage, uint64_t inBufferId, uint32_t inDataSize, uint32_t inFrameCount, std::vector<DescriptorSetLayoutBinding>& outLayoutBindings);
+	//static DescriptorSetLayoutBindings getTexturesDescriptorSetLayoutBindings(EShaderStageFlagBits inStage, uint32_t inTextureCount, VkSampler inSampler);
 };
