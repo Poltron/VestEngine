@@ -4,6 +4,7 @@
 #include <variant>
 #include <vector>
 #include <vulkan/vulkan.h>
+#include <xxhash.h>
 
 #include "Render/GPUHandle.h"
 #include "RenderBackend_Vulkan/VulkanShaderHelper.h"
@@ -47,14 +48,6 @@ struct DescriptorPoolElement
 	uint32_t count;
 };
 
-enum class EDescriptorSet : uint8_t
-{
-	FRAME = 0,
-	TEXTURE,
-	MATERIAL,
-	MAX
-};
-
 using DescriptorSetBindingData = std::variant<VkDescriptorBufferInfo, VkDescriptorImageInfo>;
 using DescriptorSetBindingDatas = std::vector<DescriptorSetBindingData>;
 
@@ -65,29 +58,63 @@ struct DescriptorSetLayoutBinding
 	ShaderStageFlags stage;
 	uint32_t descriptorCount;
 	uint32_t dstArrayElement;
+
+	bool operator==(const DescriptorSetLayoutBinding& inOther) const;
 };
+
 using DescriptorSetLayoutBindings = std::vector<DescriptorSetLayoutBinding>;
+
+template<>
+struct std::hash<DescriptorSetLayoutBindings>
+{
+	size_t operator()(const DescriptorSetLayoutBindings& inBindings) const
+	{
+		return XXH3_64bits(inBindings.data(), inBindings.size() * sizeof(DescriptorSetLayoutBinding));
+	}
+};
+
+struct DescriptorSetKey
+{
+	uint32_t layoutHandle;
+	uint32_t setHandle;
+
+	bool operator==(const DescriptorSetKey& inOther) const;
+};
+
+template<>
+struct std::hash<DescriptorSetKey>
+{
+	size_t operator()(const DescriptorSetKey& inKey) const
+	{
+		return XXH3_64bits(&inKey, sizeof(DescriptorSetKey));
+	}
+};
 
 class VulkanDescriptorPool
 {
 	VkDevice device;
 	VkDescriptorPool pool;
 
-	std::unordered_map<DescriptorSetLayoutBindings, VkDescriptorSetLayout> layouts;
+	std::vector<VkDescriptorSetLayout> layouts;
+	std::unordered_map<DescriptorSetLayoutBindings, uint32_t> bindingsToLayout;
 	std::vector<VkDescriptorSet> sets;
+	std::unordered_map<DescriptorSetKey, uint32_t> layoutToDescriptorSets;
 
 public:
 	VkDescriptorPool getPool() { return pool; }
+	VkDescriptorSet getDescriptorSet(uint32_t inHandle) const { return sets[inHandle]; }
+	VkDescriptorSetLayout getDescriptorSetLayout(uint32_t inHandle) const { return layouts[inHandle]; }
 
 	bool initialize(const VulkanDevice& inDevice, const std::vector<DescriptorPoolElement>& inPoolElements, uint32_t inMaxSets);
 	void shutdown();
 
-	VkDescriptorSetLayout getOrCreateDescriptorSetLayout(const DescriptorSetLayoutBindings& inLayoutBindings);
-	VkDescriptorSetLayout createDescriptorSetLayout(const DescriptorSetLayoutBindings& inLayoutBindings);
+	uint32_t getOrCreateDescriptorSetLayout(const DescriptorSetLayoutBindings& inLayoutBindings);
+	uint32_t createDescriptorSetLayout(const DescriptorSetLayoutBindings& inLayoutBindings);
+
+	uint32_t getDescriptorSet(uint32_t inLayout, uint32_t inFrame);
 	bool createDescriptorSets(VkDescriptorSetLayout inLayout
-		, const DescriptorSetLayoutBindings& inLayoutBindings
 		, uint8_t inCount
-		, std::vector<VkDescriptorSet>& outDescriptorSets);
+		, std::vector<uint32_t>& outDescriptorSets);
 	bool updateDescriptorSet(VulkanDevice& inDevice
 		, VkDescriptorSet inDescriptorSet
 		, const DescriptorSetLayoutBindings& inLayoutBindings
@@ -95,6 +122,4 @@ public:
 	void releaseDescriptorSet(uint32_t inCount, const VkDescriptorSet* inSets);
 
 	static void createOrUpdateDescriptorSetBinding(DescriptorSetLayoutBindings& outBindings, EDescriptorType inType, uint32_t inBinding, EShaderStageFlagBits inStage, uint32_t inDescriptorCount = 1, uint32_t inDstArrayElement = 0);
-	//static void appendFrameDescriptorSetLayoutBinding(uint32_t inBinding, EShaderStageFlagBits inStage, uint64_t inBufferId, uint32_t inDataSize, uint32_t inFrameCount, std::vector<DescriptorSetLayoutBinding>& outLayoutBindings);
-	//static DescriptorSetLayoutBindings getTexturesDescriptorSetLayoutBindings(EShaderStageFlagBits inStage, uint32_t inTextureCount, VkSampler inSampler);
 };

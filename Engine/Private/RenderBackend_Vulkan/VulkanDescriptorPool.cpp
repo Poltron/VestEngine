@@ -58,6 +58,21 @@ namespace
 	}
 }
 
+bool DescriptorSetLayoutBinding::operator==(const DescriptorSetLayoutBinding& inOther) const
+{
+	return binding == inOther.binding
+		&& descriptorCount == inOther.descriptorCount
+		&& dstArrayElement == inOther.dstArrayElement
+		&& stage == inOther.stage
+		&& type == inOther.type;
+}
+
+bool DescriptorSetKey::operator==(const DescriptorSetKey& inOther) const
+{
+	return layoutHandle == inOther.layoutHandle
+		&& setHandle == inOther.setHandle;
+}
+
 bool VulkanDescriptorPool::initialize(const VulkanDevice& inDevice, const std::vector<DescriptorPoolElement>& inPoolElements, uint32_t inMaxSets)
 {
 	device = inDevice.getDevice();
@@ -95,10 +110,10 @@ void VulkanDescriptorPool::shutdown()
 	vkDestroyDescriptorPool(device, pool, nullptr);
 }
 
-VkDescriptorSetLayout VulkanDescriptorPool::getOrCreateDescriptorSetLayout(const DescriptorSetLayoutBindings& inLayoutBindings)
+uint32_t VulkanDescriptorPool::getOrCreateDescriptorSetLayout(const DescriptorSetLayoutBindings& inLayoutBindings)
 {
-	auto foundIt = layouts.find(inLayoutBindings);
-	if (foundIt->second != VK_NULL_HANDLE)
+	auto foundIt = bindingsToLayout.find(inLayoutBindings);
+	if (foundIt != bindingsToLayout.end())
 	{
 		return foundIt->second;
 	}
@@ -106,7 +121,7 @@ VkDescriptorSetLayout VulkanDescriptorPool::getOrCreateDescriptorSetLayout(const
 	return createDescriptorSetLayout(inLayoutBindings);
 }
 
-VkDescriptorSetLayout VulkanDescriptorPool::createDescriptorSetLayout(const DescriptorSetLayoutBindings& inLayoutBindings)
+uint32_t VulkanDescriptorPool::createDescriptorSetLayout(const DescriptorSetLayoutBindings& inLayoutBindings)
 {
 	std::vector<VkDescriptorSetLayoutBinding> vkDescriptorSetLayoutBindings;
 	createDescriptorSetLayoutBindings(inLayoutBindings, vkDescriptorSetLayoutBindings);
@@ -121,17 +136,29 @@ VkDescriptorSetLayout VulkanDescriptorPool::createDescriptorSetLayout(const Desc
 	if (result != VK_SUCCESS)
 	{
 		std::cerr << "Error: vkCreateDescriptorSetLayout failed" << std::endl;
-		return layout;
+		return UINT32_MAX;
 	}
 
-	layouts.insert({ inLayoutBindings, layout });
-	return layout;
+	uint32_t index = (uint32_t)layouts.size();
+	layouts.push_back(layout);
+	bindingsToLayout.insert({ inLayoutBindings,  index});
+	return index;
+}
+
+uint32_t VulkanDescriptorPool::getDescriptorSet(uint32_t inLayout, uint32_t inFrame)
+{
+	DescriptorSetKey key = { inLayout, inFrame };
+	auto existing = layoutToDescriptorSets.find(key);
+	if (existing != layoutToDescriptorSets.end())
+	{
+		return existing->second;
+	}
+	return UINT32_MAX;
 }
 
 bool VulkanDescriptorPool::createDescriptorSets(VkDescriptorSetLayout inLayout
-	, const DescriptorSetLayoutBindings& inLayoutBindings
 	, uint8_t inCount
-	, std::vector<VkDescriptorSet>& outDescriptorSets)
+	, std::vector<uint32_t>& outDescriptorSetHandles)
 {
 	std::vector<VkDescriptorSetLayout> descriptorSetLayouts(inCount, inLayout);
 
@@ -140,13 +167,21 @@ bool VulkanDescriptorPool::createDescriptorSets(VkDescriptorSetLayout inLayout
 	allocInfo.descriptorPool = pool;
 	allocInfo.descriptorSetCount = inCount;
 	allocInfo.pSetLayouts = descriptorSetLayouts.data();
-
-	outDescriptorSets.resize(inCount);
-	VkResult result = vkAllocateDescriptorSets(device, &allocInfo, outDescriptorSets.data());
+	
+	uint32_t previousSize = (uint32_t)sets.size();
+	sets.resize(previousSize + inCount);
+	VkResult result = vkAllocateDescriptorSets(device, &allocInfo, sets.data());
 	if (result != VK_SUCCESS)
 	{
 		std::cerr << "Error: vkAllocateDescriptorSets failed" << std::endl;
+		sets.resize(previousSize);
 		return false;
+	}
+
+	outDescriptorSetHandles.resize(inCount);
+	for (uint32_t i = 0; i < inCount; ++i)
+	{
+		outDescriptorSetHandles[i] = previousSize + i;
 	}
 
 	return true;
@@ -237,47 +272,3 @@ void VulkanDescriptorPool::createOrUpdateDescriptorSetBinding(DescriptorSetLayou
 	binding.descriptorCount = inDescriptorCount;
 	outBindings.push_back(binding);
 }
-//
-//void VulkanDescriptorPool::appendFrameDescriptorSetLayoutBinding(uint32_t inBinding, EShaderStageFlagBits inStage, uint64_t inBufferId, uint32_t inDataSize, uint32_t inFrameCount, std::vector<DescriptorSetLayoutBinding>& outLayoutBindings)
-//{
-//	DescriptorSetLayoutBinding element;
-//	element.binding = inBinding;
-//	element.type = EDescriptorType::UNIFORM_BUFFER_DYNAMIC;
-//	element.stage = inStage;
-//	element.dstArrayElement = 0;
-//	element.descriptorCount = 1;
-//	
-//	BufferBinding bufferBinding;
-//	bufferBinding.buffer = inBufferId;
-//	bufferBinding.dataSize = inDataSize;
-//	element.data = bufferBinding;
-//
-//	outLayoutBindings.push_back(element);
-//}
-//
-//std::vector<DescriptorSetLayoutBinding> VulkanDescriptorPool::getTexturesDescriptorSetLayoutBindings(EShaderStageFlagBits inStage, uint32_t inTextureCount, VkSampler inSampler)
-//{
-//	DescriptorSetLayoutBinding element0{};
-//	element0.binding = 0;
-//	element0.type = EDescriptorType::IMAGE;
-//	element0.stage = inStage;
-//	element0.dstArrayElement = 0;
-//	element0.descriptorCount = inTextureCount;
-//
-//	TextureBinding textureBinding;
-//	textureBinding.inDefaultImageHandle = 0;
-//	element0.data = textureBinding;
-//
-//	DescriptorSetLayoutBinding element1{};
-//	element1.binding = 1;
-//	element1.type = EDescriptorType::SAMPLER;
-//	element1.stage = inStage;
-//	element1.dstArrayElement = 0;
-//	element1.descriptorCount = 1;
-//
-//	SamplerBinding samplerBinding;
-//	samplerBinding.sampler = inSampler;
-//	element1.data = samplerBinding;
-//
-//	return { element0, element1 };
-//}

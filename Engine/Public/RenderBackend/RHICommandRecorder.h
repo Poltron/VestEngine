@@ -1,7 +1,7 @@
 #pragma once
 #include "Core/Allocators/LinearAllocator.h"
 #include "Render/GPUHandle.h"
-#include "Render/PipelineDesc.h"
+#include "Render/RenderPass.h"
 
 enum class ECommandType : uint32_t
 {

@@ -152,23 +152,18 @@ namespace
 }
 
 VulkanPipeline::VulkanPipeline(VkDevice inDevice
-	, const std::vector<VkDescriptorSetLayout>& inDescriptorSetLayouts
-	, const std::vector<VkPushConstantRange>& inPushConstantRanges
-	, const std::vector<VkShaderModule>& inShaderModules
-	, const std::vector<VertexInputAttribute>& inVertexInputAttributes
-	, VkExtent2D inSwapchainExtent
+	, VkPipelineLayout inPipelineLayout
 	, EPrimitiveTopology inTopology
 	, RasterizationState inRasterization
-	, VkRenderPass inRenderPass)
+	, VkRenderPass inRenderPass
+	, const std::vector<VkShaderModule>& inShaderModules
+	, const std::vector<VertexInputAttribute>& inVertexInputAttributes)
 {
 	device = inDevice;
+	
+	pipelineLayout = inPipelineLayout;
 
-	if (!createPipelineLayout(inDescriptorSetLayouts, inPushConstantRanges, pipelineLayout))
-	{
-		return;
-	}
-
-	if (!createPipeline(inShaderModules, inVertexInputAttributes, inSwapchainExtent, inTopology, inRasterization, inRenderPass, pipeline))
+	if (!createPipeline(inShaderModules, inVertexInputAttributes, inTopology, inRasterization, inRenderPass, pipeline))
 	{
 		return;
 	}
@@ -180,8 +175,9 @@ VulkanPipeline::~VulkanPipeline()
 	vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
 }
 
-bool VulkanPipeline::createPipelineLayout(const std::vector<VkDescriptorSetLayout>& inDescriptorSetLayouts
-	, const std::vector<VkPushConstantRange>& inPushConstantRanges
+bool VulkanPipeline::createPipelineLayout(VkDevice inDevice
+	, const std::vector<VkDescriptorSetLayout>& inDescriptorSetLayouts
+	, const ShaderProgram::PushConstants& inPushConstantRanges
 	, VkPipelineLayout& outPipelineLayout)
 {
 	VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
@@ -191,7 +187,7 @@ bool VulkanPipeline::createPipelineLayout(const std::vector<VkDescriptorSetLayou
 	pipelineLayoutInfo.setLayoutCount = (uint32_t)inDescriptorSetLayouts.size();
 	pipelineLayoutInfo.pSetLayouts = inDescriptorSetLayouts.data();
 
-	VkResult result = vkCreatePipelineLayout(device, &pipelineLayoutInfo, nullptr, &outPipelineLayout);
+	VkResult result = vkCreatePipelineLayout(inDevice, &pipelineLayoutInfo, nullptr, &outPipelineLayout);
 	if (result != VK_SUCCESS)
 	{
 		std::cerr << "Error: vkCreatePipelineLayout failed" << std::endl;
@@ -202,7 +198,6 @@ bool VulkanPipeline::createPipelineLayout(const std::vector<VkDescriptorSetLayou
 
 bool VulkanPipeline::createPipeline(const std::vector<VkShaderModule>& inShaderModules
 	, const std::vector<VertexInputAttribute>& inVertexInputAttributes
-	, VkExtent2D inSwapchainExtent
 	, EPrimitiveTopology inTopology
 	, RasterizationState inRasterization
 	, VkRenderPass inRenderPass
@@ -230,18 +225,6 @@ bool VulkanPipeline::createPipeline(const std::vector<VkShaderModule>& inShaderM
 	inputAssembly.topology = getVkPrimitiveTopology(inTopology);
 	inputAssembly.primitiveRestartEnable = VK_FALSE;
 
-	VkViewport viewport{};
-	viewport.x = 0.0f;
-	viewport.y = 0.0f;
-	viewport.width = (float)inSwapchainExtent.width;
-	viewport.height = (float)inSwapchainExtent.height;
-	viewport.minDepth = 0.0f;
-	viewport.maxDepth = 1.0f;
-
-	VkRect2D scissor{};
-	scissor.offset = { 0, 0 };
-	scissor.extent = inSwapchainExtent;
-
 	std::vector<VkDynamicState> dynamicStates =
 	{
 		VK_DYNAMIC_STATE_VIEWPORT,
@@ -256,9 +239,7 @@ bool VulkanPipeline::createPipeline(const std::vector<VkShaderModule>& inShaderM
 	VkPipelineViewportStateCreateInfo viewportState{};
 	viewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
 	viewportState.viewportCount = 1;
-	viewportState.pViewports = &viewport;
 	viewportState.scissorCount = 1;
-	viewportState.pScissors = &scissor;
 
 	VkPipelineRasterizationStateCreateInfo rasterizer{};
 	rasterizer.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;

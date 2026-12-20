@@ -8,30 +8,31 @@
 
 namespace
 {
-	BufferHandle getParameterBufferHandle(GPUProxyHandle inProxyHandle, ResourceHandle inMaterialHandle, std::string_view inName)
-	{
-		MaterialProxy& proxy = render::getRenderer()->getMaterialProxy(inProxyHandle);
-		BufferHandle handle = proxy.getMaterialBufferHandle();
+	//BufferHandle getParameterBufferHandle(GPUProxyHandle inProxyHandle, ResourceHandle inMaterialHandle, std::string_view inName)
+	//{
+	//	MaterialProxy& proxy = render::getRenderer()->getMaterialProxy(inProxyHandle);
+	//	BufferHandle handle = proxy.getMaterialBufferHandle();
 
-		const Material* material = engine::getResources()->getMaterial(inMaterialHandle);
-		//handle.offset += material->getParameters().getParameterOffset(inName);
+	//	const Material* material = engine::getResources()->getMaterial(inMaterialHandle);
+	//	//handle.offset += material->getParameters().getParameterOffset(inName);
 
-		return handle;
-	}
+	//	return handle;
+	//}
 }
 
 VulkanMaterialProxy::VulkanMaterialProxy(const Material& inMaterial, ResourceHandle inMatInstanceHandle, void* inData, uint32_t inSize)
 	: materialInstance(inMatInstanceHandle)
 {
 	uint32_t shaderProgram = render::getDevice()->compileShaderProgram({ inMaterial.getVertex(), inMaterial.getFragment() });
-	
-	// todo: after this, i should have all descriptor sets + data handles
-	render::getDevice()->createMaterialData(inData, inSize);
 
-	materialBufferHandle = render::getDevice()->reserveMaterialBuffer(inData, inSize);
-	materialDescriptorSetHandle = render::getDevice()->getMaterialDescriptorSet(/*liste des bindings*/);
-	//materialDescriptorSetHandle = render::getRenderBackend()->getDevice().getMaterialInstanceCompatibleDescriptorSet();
-	textureDescriptorSetHandle = 0; // todo
+	MaterialInstance* matInstance = engine::getResources()->getMaterialInstance(inMatInstanceHandle);
+	
+	render::getDevice()->createMaterialData(matInstance->getParameters()
+		, shaderProgram
+		, frameDescriptorSetHandles
+		, textureDescriptorSetHandle
+		, materialDescriptorSetHandle
+		, materialData);
 }
 
 VulkanMaterialProxy::~VulkanMaterialProxy()
@@ -43,12 +44,12 @@ VulkanMaterialProxy::~VulkanMaterialProxy()
 
 VulkanMaterialProxy::VulkanMaterialProxy(VulkanMaterialProxy&& inOther) noexcept
 	: materialInstance(inOther.materialInstance)
-	, materialBufferHandle(inOther.materialBufferHandle)
+	, frameDescriptorSetHandles(inOther.frameDescriptorSetHandles)
 	, materialDescriptorSetHandle(inOther.materialDescriptorSetHandle)
 	, textureDescriptorSetHandle(inOther.textureDescriptorSetHandle)
 {
 	inOther.materialInstance = materialInstance;
-	inOther.materialBufferHandle = BufferHandle::invalid;
+	inOther.frameDescriptorSetHandles = { UINT32_MAX, UINT32_MAX };
 	inOther.materialDescriptorSetHandle = 0;
 	inOther.textureDescriptorSetHandle = 0;
 }
@@ -58,15 +59,21 @@ VulkanMaterialProxy& VulkanMaterialProxy::operator=(VulkanMaterialProxy&& inOthe
 	if (this == &inOther)
 	{
 		materialInstance = inOther.materialInstance;
-		materialBufferHandle = inOther.materialBufferHandle;
+		frameDescriptorSetHandles = inOther.frameDescriptorSetHandles;
 		materialDescriptorSetHandle = inOther.materialDescriptorSetHandle;
 		textureDescriptorSetHandle = inOther.textureDescriptorSetHandle;
 
 		inOther.materialInstance = materialInstance;
-		inOther.materialBufferHandle = BufferHandle::invalid;
-		inOther.materialDescriptorSetHandle = 0;
+		inOther.frameDescriptorSetHandles = { UINT32_MAX, UINT32_MAX };
 		inOther.textureDescriptorSetHandle = 0;
+		inOther.materialDescriptorSetHandle = 0;
 	}
 
 	return *this;
+}
+
+void VulkanMaterialProxy::updateData()
+{
+	const MaterialParameters& materialParameters = engine::getResources()->getMaterialInstance(materialInstance)->getParameters();
+	render::getDevice()->pushMaterialData(materialParameters, shaderProgram);
 }

@@ -13,24 +13,24 @@ class VulkanMaterialProxy
 	ResourceHandle materialInstance;
 
 	uint32_t shaderProgram;
+	BufferHandle materialData;
 
 	std::array<uint32_t, FRAME_COUNT> frameDescriptorSetHandles;
 	uint32_t textureDescriptorSetHandle;
-	std::array<uint32_t, FRAME_COUNT> materialDescriptorSetHandles;
+	uint32_t materialDescriptorSetHandle;
 
-	std::array<BufferHandle, FRAME_COUNT> materialData;
-
-	uint8_t bDirtyFrames;
+	bool bDirty;
 
 public:
 	ResourceHandle getMaterialInstance() const { return materialInstance; }
-	uint8_t isDirty() const { return bDirtyFrames > 0; }
+	bool isDirty() const { return bDirty; }
 
 	uint32_t getShaderProgram() const { return shaderProgram; }
+	BufferHandle getMaterialData() const { return materialData; }
+
 	uint32_t getFrameDescriptorSetHandle(uint32_t inFrame) const { return frameDescriptorSetHandles[inFrame]; }
 	uint32_t getTextureDescriptorSetHandle() const { return textureDescriptorSetHandle; }
-	uint32_t getMaterialDescriptorSetHandle(uint32_t inFrame) const { return materialDescriptorSetHandles[inFrame]; }
-	BufferHandle getMaterialData(uint32_t inFrame) const { return materialData[inFrame]; }
+	uint32_t getMaterialDescriptorSetHandle() const { return materialDescriptorSetHandle; }
 	
 	VulkanMaterialProxy() = delete;
 	VulkanMaterialProxy(const Material& inMaterial, ResourceHandle inMatInstanceHandle, void* inData, uint32_t inSize);
@@ -42,6 +42,6 @@ public:
 	VulkanMaterialProxy(VulkanMaterialProxy&& inOther) noexcept;
 	VulkanMaterialProxy& operator=(VulkanMaterialProxy&& inOther) noexcept;
 
-	void setDirty() { bDirtyFrames = FRAME_COUNT; }
+	void setDirty() { bDirty = true; }
 	void updateData();
 };

@@ -14,8 +14,6 @@ typedef VkShaderModule CompiledShaderHandle;
 typedef GLuint CompiledShaderHandle;
 #endif
 
-#define MAXSHADERSCOUNT 2
-
 enum EShaderStageFlagBits : uint8_t
 {
 	VERTEX = 0x00,

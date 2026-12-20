@@ -13,6 +13,7 @@
 #include "RenderBackend_Vulkan/VulkanDevice.h"
 #include "RenderBackend_Vulkan/VulkanGeometryRenderPass.h"
 #include "RenderBackend_Vulkan/VulkanPipeline.h"
+#include "RenderBackend_Vulkan/VulkanSwapchain.h"
 
 
 namespace
@@ -92,19 +93,31 @@ namespace
 
 	BufferHandle pushFrameData(VulkanDevice& inDevice, VulkanBuffer& inBuffer)
 	{
-		if (HasCameraBlock())
+		size_t totalSize = 0;
+
+		LinearAllocator frameData;
+		frameData.reserve(sizeof(CameraBlockData) + sizeof(LightBlockData));
+
+		//if (HasCameraBlock())
 		{
-			CameraBlockData cameraData{};
-			cameraData.view = render::getRenderer()->getActiveCamera().getViewMatrix();
-			cameraData.proj = render::getRenderer()->getActiveCamera().getProjectionMatrix();
-			cameraData.proj[1][1] *= -1;
-		}
-		if (HasLightBlock())
-		{
-			LightBlockData lightBlockData{};
+			//CameraBlockData cameraData{};
+			//cameraData.view = render::getRenderer()->getActiveCamera().getViewMatrix();
+			//cameraData.proj = render::getRenderer()->getActiveCamera().getProjectionMatrix();
+			//cameraData.proj[1][1] *= -1;
+
+			//frameData.createAndFill(sizeof(CameraBlockData), &cameraData);
+
+			totalSize += sizeof(CameraBlockData);
 		}
 
-		return inDevice.pushFrameData((void*)&cameraData, sizeof(CameraBlockData), inBuffer);
+		//if (HasLightBlock())
+		{
+			//const LightBlockData& lightBlockData = render::getRenderer()->getLightDataBlock();
+
+			totalSize += sizeof(LightBlockData);
+		}
+
+		return BufferHandle();// inDevice.pushFrameData((void*)&frameData, (uint32_t)frameData.size(), inBuffer);
 	}
 
 	BufferHandle pushInstanceData(VulkanDevice& inDevice, VulkanBuffer& inBuffer, const glm::mat4& inModelMat)
@@ -115,24 +128,24 @@ namespace
 		return inDevice.pushFrameData((void*)&instanceData, sizeof(InstanceData), inBuffer);
 	}
 
-	void bindDescriptorSets(VulkanDevice& inDevice, const VulkanCommandSubmitter::Config& inConfig, BackendState& outState, const BufferHandle& inFrameData, const MaterialProxy& inMaterialProxy)
+	void bindDescriptorSets(const VulkanCommandSubmitter::Config& inConfig, BackendState& outState, const BufferHandle& inFrameData, const MaterialProxy& inMaterialProxy)
 	{
 		std::vector<uint32_t> dynamicOffsets;
 		std::vector<VkDescriptorSet> descriptorSets;
 
 		// Set 0 : Frame Data
-		outState.frameDescriptorSet = inConfig.frame.(inConfig.frameId);
+		outState.frameDescriptorSet = inConfig.device.getDescriptorPool().getDescriptorSet(inMaterialProxy.getFrameDescriptorSetHandle(inConfig.frameId));
 		descriptorSets.push_back(outState.frameDescriptorSet);
 		dynamicOffsets.push_back(inFrameData.offset);
 
 		// Set 1 : Texture Data
-		outState.textureDescriptorSet = inDevice.getDescriptorPool().getDescriptorSet(inMaterialProxy.getTextureDescriptorSetHandle());
+		outState.textureDescriptorSet = inConfig.device.getDescriptorPool().getDescriptorSet(inMaterialProxy.getTextureDescriptorSetHandle());
 		descriptorSets.push_back(outState.textureDescriptorSet);
 
 		// Set 2 : Material Data
-		outState.materialDescriptorSet = inDevice.getMaterialBufferDescriptorSet(inMaterialProxy.getMaterialDescriptorSetHandle(inConfig.frameId), inConfig.frameId);
+		outState.materialDescriptorSet = inConfig.device.getDescriptorPool().getDescriptorSet(inMaterialProxy.getMaterialDescriptorSetHandle());
 		descriptorSets.push_back(outState.materialDescriptorSet);
-		dynamicOffsets.push_back(inMaterialProxy.getMaterialData(inConfig.frameId).offset);
+		dynamicOffsets.push_back(inMaterialProxy.getMaterialData().offset);
 
 		vkCmdBindDescriptorSets(inConfig.frame.graphicsCommandBuffer
 			, VK_PIPELINE_BIND_POINT_GRAPHICS
@@ -144,15 +157,15 @@ namespace
 			, dynamicOffsets.data());
 	}
 
-	void updateMaterialDescriptorSet(VulkanDevice& inDevice, const VulkanCommandSubmitter::Config& inConfig, BackendState& outState, const MaterialProxy& inMaterialProxy)
+	void rebindMaterialDescriptorSet(const VulkanCommandSubmitter::Config& inConfig, BackendState& outState, const MaterialProxy& inMaterialProxy)
 	{
 		std::vector<uint32_t> dynamicOffsets;
 		std::vector<VkDescriptorSet> descriptorSets;
 
 		// Set 2 : Material Data
-		outState.materialDescriptorSet = inDevice.getMaterialBufferDescriptorSet(inMaterialProxy.getMaterialDescriptorSetHandle(inConfig.frameId), inConfig.frameId);
+		outState.materialDescriptorSet = inConfig.device.getDescriptorPool().getDescriptorSet(inMaterialProxy.getMaterialDescriptorSetHandle());
 		descriptorSets.push_back(outState.materialDescriptorSet);
-		dynamicOffsets.push_back(inMaterialProxy.getMaterialData(inConfig.frameId).offset);
+		dynamicOffsets.push_back(inMaterialProxy.getMaterialData().offset);
 
 		vkCmdBindDescriptorSets(inConfig.frame.graphicsCommandBuffer
 			, VK_PIPELINE_BIND_POINT_GRAPHICS
@@ -164,13 +177,26 @@ namespace
 			, dynamicOffsets.data());
 	}
 
-
 	void executeStartRenderpass(StartRenderpassCommand* inStartRenderpassCommand, const VulkanCommandSubmitter::Config& inConfig, BackendState& outState)
 	{
 		VkRenderPassBeginInfo renderPassInfo{};
 		renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-		renderPassInfo.renderPass = inConfig.geometryRenderpass.getRenderPass();
-		renderPassInfo.framebuffer = inConfig.geometryRenderpass.getFramebuffers()[inConfig.imageId];
+
+		switch (inStartRenderpassCommand->pass)
+		{
+		case ERenderPass::GEOMETRY:
+			renderPassInfo.renderPass = inConfig.device.getGeometryPass().getRenderPass();
+			renderPassInfo.framebuffer = inConfig.device.getGeometryPass().getFramebuffers()[inConfig.imageId];
+			break;
+		case ERenderPass::DEBUG:
+			renderPassInfo.renderPass = VK_NULL_HANDLE;
+			renderPassInfo.framebuffer = VK_NULL_HANDLE;
+			break;
+		default:
+			assert(false);
+			break;
+		}
+
 		renderPassInfo.renderArea.offset = { 0, 0 };
 		renderPassInfo.renderArea.extent = inConfig.swapchain.getExtent();
 
@@ -193,35 +219,19 @@ namespace
 
 	void executeBindMaterial(BindMaterialCommand* inBindMaterialCommand, const VulkanCommandSubmitter::Config& inConfig, BackendState& outState)
 	{
-		
+		MaterialProxy& materialProxy = render::getRenderer()->getMaterialProxy(inBindMaterialCommand->material);
 		const MaterialInstance* materialInstance = engine::getResources()->getMaterialInstance(materialProxy.getMaterialInstance());
 		ensure(materialInstance);
+
 		const Material* material = engine::getResources()->getMaterial(materialInstance->getParent());
 
 		PipelineDesc desc;
-
-		MaterialProxy& materialProxy = render::getRenderer()->getMaterialProxy(inBindMaterialCommand->material);
-		uint32_t shaderProgramHandle = materialProxy.getShaderProgram();
-		inConfig.device.get
-
 		desc.topology = material->getTopology();
 		desc.rasterizationState.cullingMode = material->getCullingMode();
 		desc.rasterizationState.frontFace = material->getFrontFace();
 		desc.rasterizationState.polygonMode = material->getPolygonMode();
-
-		materialProxy.getShaderProgram
-
-		desc.vertexInputs = ;
-		desc.layouts;
-		desc.constantRanges;
-
-		desc.frameBindings = materialProxy.getFrameDescriptorSetHandle();
-		inConfig.device.
-
-		desc.width = inConfig.swapchain.getExtent().width;
-		desc.height = inConfig.swapchain.getExtent().height;
-
 		desc.renderPass = outState.renderPass;
+		desc.shaderProgram = materialProxy.getShaderProgram();
 
 		size_t hash = std::hash<PipelineDesc>{}(desc);
 		uint32_t neededPipelineHandle = inConfig.device.findPipeline(hash);
@@ -238,11 +248,11 @@ namespace
 			outState.pipelineHandle = neededPipelineHandle;
 
 			BufferHandle frameData = pushFrameData(inConfig.device, *inConfig.frame.frameBuffer);
-			bindDescriptorSets(inConfig.device, inConfig, outState);
+			bindDescriptorSets(inConfig, outState, frameData, materialProxy);
 		}
 		else
 		{
-			updateMaterialDescriptorSet(inConfig.device, inConfig, outState, materialProxy.getMaterialBufferHandle());
+			rebindMaterialDescriptorSet(inConfig, outState, materialProxy);
 		}
 	}
 

@@ -2,19 +2,14 @@
 
 #include <array>
 #include <functional>
+#include <xxhash.h>
 
 #include "Core/Ensure.h"
 #include "Render/GPUHandle.h"
 #include "Render/ShaderStructs.h"
+#include "Render/RenderPass.h"
 #include "Render/Vertex.h"
 #include "Render/Resources/TextureProxy.h"
-
-enum class ERenderPass : uint8_t
-{
-	GEOMETRY = 0,
-	DEBUG,
-	MAX
-};
 
 enum class EPrimitiveTopology : uint8_t
 {
@@ -56,14 +51,7 @@ struct PipelineDesc
 	RasterizationState rasterizationState;
 
 	ERenderPass renderPass;
-	uint32_t width;
-	uint32_t height;
-
 	uint32_t shaderProgram;
-
-	std::vector<VertexInputAttribute> vertexInputs;
-	std::vector<ShaderParameter> bindings;
-	std::vector<ShaderParameter> pushConstants;
 };
 
 template<>
@@ -71,14 +59,6 @@ struct std::hash<PipelineDesc>
 {
 	size_t operator()(const PipelineDesc& inPipelineState) const
 	{
-		return std::hash<uint32_t>{}((uint32_t)inPipelineState.topology
-			^ (uint32_t)inPipelineState.rasterizationState.cullingMode << 1
-			^ (uint32_t)inPipelineState.rasterizationState.frontFace << 2
-			^ (uint32_t)inPipelineState.rasterizationState.polygonMode << 3
-			^ (uint32_t)inPipelineState.renderPass << 4
-			^ (uint32_t)inPipelineState.shaderProgram << 5);
-
-		// add vertexInputAttributes
-		// add parameters
+		return XXH3_64bits(&inPipelineState, sizeof(PipelineDesc));
 	}
 };

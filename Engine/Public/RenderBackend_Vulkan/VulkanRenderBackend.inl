@@ -113,7 +113,7 @@ namespace
 			return false;
 		}
 
-		for (size_t i = 0; i < FRAME_COUNT; ++i)
+		for (uint32_t i = 0; i < FRAME_COUNT; ++i)
 		{
 			outFrames[i].graphicsCommandBuffer = commandBuffers[i];
 			outFrames[i].frameBuffer = &inDevice.getBuffer(inDevice.getFrameBufferHandle(i));
@@ -234,7 +234,7 @@ void RenderBackend::render(Scene& inScene)
 	VkResult result = vkAcquireNextImageKHR(impl->device.getDevice(), impl->swapchain.get(), UINT64_MAX, currentFrame.imageAvailable, VK_NULL_HANDLE, &imageId);
 	if (result == VK_ERROR_OUT_OF_DATE_KHR)
 	{
-		recreateSwapchain(impl->device, impl->surface.getSurface(), impl->swapchain, impl->geometryRenderPass);
+		recreateSwapchain(impl->device, impl->surface.getSurface(), impl->swapchain);
 		return;
 	}
 	if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR)
@@ -254,7 +254,6 @@ void RenderBackend::render(Scene& inScene)
 		*render::g_commandRecorder,
 		*render::g_device,
 		impl->swapchain,
-		impl->geometryRenderPass, 
 		currentFrame, 
 		impl->currentFrameId, 
 		imageId
@@ -300,7 +299,7 @@ void RenderBackend::render(Scene& inScene)
 	if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR || impl->bFramebufferResized)
 	{
 		impl->bFramebufferResized = false;
-		recreateSwapchain(impl->device, impl->surface.getSurface(), impl->swapchain, impl->geometryRenderPass);
+		recreateSwapchain(impl->device, impl->surface.getSurface(), impl->swapchain);
 	}
 	else if (result != VK_SUCCESS)
 	{

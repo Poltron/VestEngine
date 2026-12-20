@@ -5,7 +5,6 @@
 
 class RHICommandRecorder;
 class VulkanDevice;
-class VulkanGeometryRenderPass;
 class VulkanSwapchain;
 struct VulkanFrame;
 
@@ -17,7 +16,6 @@ public:
 		RHICommandRecorder& recorder;
 		VulkanDevice& device;
 		VulkanSwapchain& swapchain;
-		VulkanGeometryRenderPass& geometryRenderpass;
 		VulkanFrame& frame;
 		uint32_t frameId;
 		uint32_t imageId;

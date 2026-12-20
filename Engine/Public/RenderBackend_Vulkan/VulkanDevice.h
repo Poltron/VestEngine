@@ -74,15 +74,14 @@ class VulkanDevice : public RHIDevice
 	uint32_t maxUniformBufferRange;
 
 	std::vector<GPUAllocHandle> frameDataBuffers;
-	std::vector<VkDescriptorSet> frameDataBufferDescriptorSets;
-	std::vector<GPUAllocHandle> materialDataBuffers;
-	std::vector<VkDescriptorSet> materialDataBufferDescriptorSets;
+	GPUAllocHandle materialDataBuffer;
 
 	uint8_t nextTextureAvailableSlot;
 	std::vector<VkDescriptorSet> textureDescriptorSets;
 
-	std::vector<ShaderProgram> shaderPrograms;
 	std::vector<Shader> shaders;
+	std::vector<ShaderProgram> shaderPrograms;
+	std::vector<VkPipelineLayout> pipelineLayouts;
 	std::vector<VulkanPipeline> pipelines;
 
 	VulkanGeometryRenderPass geometryRenderPass;
@@ -91,20 +90,16 @@ public:
 	VkPhysicalDevice getPhysicalDevice() const { return physicalDevice; }
 	VkDevice getDevice() const { return device; }
 	const QueueFamilyIndices& getQueueFamilyIndices() const { return queueFamilyIndices; }
-	VulkanDescriptorPool getDescriptorPool() const { return descriptorPool; }
+	VulkanDescriptorPool& getDescriptorPool() { return descriptorPool; }
+	const VulkanDescriptorPool& getDescriptorPool() const { return descriptorPool; }
 	
 	VulkanCommandQueue& getGraphicsCommandQueue() { return commandQueues[(uint8_t)EQueueFamily::GRAPHICS]; }
 	VulkanCommandQueue& getPresentVulkanCommandQueue() { return commandQueues[(uint8_t)EQueueFamily::PRESENT]; }
 	VulkanCommandQueue& getTransferCommandQueue() { return commandQueues[(uint8_t)EQueueFamily::TRANSFER]; }
 
-	//const std::vector<GPUAllocHandle>& getFrameBufferHandles() const { return frameDataBuffers; }
 	GPUAllocHandle getFrameBufferHandle(uint32_t inFrame) const { return frameDataBuffers[inFrame]; }
-	GPUAllocHandle getMaterialBufferHandle(uint32_t inFrame) const { return materialDataBuffers[inFrame]; }
+	GPUAllocHandle getMaterialBufferHandle() const { return materialDataBuffers; }
 	
-	//VkDescriptorSet getFrameBufferDescriptorSet(uint32_t inFrame) const { return frameDataBufferDescriptorSets[inFrame]; }
-	//VkDescriptorSet getTextureDescriptorSet(uint32_t inHandle) const { return textureDescriptorSets[inHandle]; }
-	//VkDescriptorSet getMaterialBufferDescriptorSet(uint32_t inHandle, uint32_t inFrame) const { return materialDataBufferDescriptorSets[inHandle + inFrame]; }
-
 	const ShaderProgram& getShaderProgram(uint32_t inHandle) const { return shaderPrograms[inHandle]; }
 	const Shader& getShader(uint32_t inHandle) const { return shaders[inHandle]; }
 	const VulkanPipeline& getPipeline(uint32_t inHandle) const { return pipelines[inHandle]; }
@@ -122,9 +117,14 @@ public:
 	virtual GPUAllocHandle createAndFillBuffer(size_t inSize, void* inData, EBufferType inType) override;
 	virtual void destroyBuffer(GPUAllocHandle inHandle) override;
 
-	virtual uint32_t compileShaderProgram(std::array<std::string_view, 2> inShaders) override;
-
-	virtual BufferHandle reserveMaterialBuffer(void* inData, uint32_t inSize) override;
+	virtual uint32_t compileShaderProgram(const std::array<std::string_view, MAX_SHADER_COUNT>& inShaders) override;
+	virtual void createMaterialData(const MaterialParameters& inParameters
+		, uint32_t inShaderProgram
+		, std::array<uint32_t, FRAME_COUNT>& outFrameDescriptorSets
+		, uint32_t& outTextureDescriptorSet
+		, uint32_t& outMaterialDescriptorSet
+		, BufferHandle& outMaterialBufferHandle) override;
+	virtual void pushMaterialData(const MaterialParameters& inParameters, uint32_t inShaderProgram) override;
 	// end 
 
 	// resources
@@ -137,6 +137,7 @@ public:
 	VulkanImage& getImage(GPUAllocHandle inHandle);
 	const VulkanImage& getImage(GPUAllocHandle inHandle) const;
 
+	uint32_t findShaderProgram(const std::array<std::string_view, MAX_SHADER_COUNT>& inShaders) const;
 	uint32_t findShader(std::string_view inPath) const;
 	uint32_t compileShader(std::string_view inPath, EShaderStageFlagBits inShaderStage);
 
