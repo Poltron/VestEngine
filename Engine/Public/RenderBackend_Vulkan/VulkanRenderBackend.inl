@@ -53,7 +53,6 @@ namespace render
 	{
 		g_commandRecorder = new RHICommandRecorder();
 		g_renderBackEnd = new RenderBackend();
-		g_device = new VulkanDevice();
 		return g_renderBackEnd->initialize();
 	}
 
@@ -87,8 +86,8 @@ struct RenderBackend::Impl
 {
 	VulkanInstance instance;
 	VulkanSurface surface;
-	VulkanDevice device;
 	VulkanSwapchain swapchain;
+	VulkanDevice device;
 	
 	std::array<VulkanFrame, FRAME_COUNT> frames;
 	uint32_t currentFrameId = 0;
@@ -169,6 +168,9 @@ void RenderBackend::getContextRequirements(std::vector<std::pair<contextHints::R
 
 bool RenderBackend::initialize()
 {
+	// note: dirty dirty
+	render::g_device = &impl->device;
+
 	if (!impl->instance.initialize())
 	{
 		return false;
