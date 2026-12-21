@@ -116,7 +116,7 @@ namespace
 		{
 			outFrames[i].graphicsCommandBuffer = commandBuffers[i];
 			outFrames[i].frameBuffer = &inDevice.getBuffer(inDevice.getFrameBufferHandle(i));
-			outFrames[i].materialBuffer = &inDevice.getBuffer(inDevice.getMaterialBufferHandle(i));
+			outFrames[i].materialBuffer = &inDevice.getBuffer(inDevice.getMaterialBufferHandle());
 				
 			VkResult result = vkCreateSemaphore(inDevice.getDevice(), &semaphoreInfo, nullptr, &outFrames[i].imageAvailable);
 			if (result != VK_SUCCESS)

@@ -5,9 +5,9 @@
 #include "Core/Engine.h"
 #include "Core/ResourcesManager.h"
 #include "Render/Camera.h"
-#include "Render/PipelineDesc.h"
 #include "Render/Renderer.h"
-#include "Render/ShaderBlocks.h"
+#include "RenderBackend/PipelineDesc.h"
+#include "RenderBackend/ShaderBlocks.h"
 #include "RenderBackend/RHICommandRecorder.h"
 #include "RenderBackend_Vulkan/VulkanBuffer.h"
 #include "RenderBackend_Vulkan/VulkanDevice.h"
@@ -291,7 +291,7 @@ bool VulkanCommandSubmitter::executeCommands(Config& inConfig)
 	uint32_t commandSize = (uint32_t)inConfig.recorder.getCommands().size();
 
 	inConfig.frame.frameBuffer = &inConfig.device.getBuffer(inConfig.device.getFrameBufferHandle(inConfig.frameId));
-	inConfig.frame.materialBuffer = &inConfig.device.getBuffer(inConfig.device.getMaterialBufferHandle(inConfig.frameId));
+	inConfig.frame.materialBuffer = &inConfig.device.getBuffer(inConfig.device.getMaterialBufferHandle());
 
 	size_t offset = 0;
 	while (offset < commandSize)

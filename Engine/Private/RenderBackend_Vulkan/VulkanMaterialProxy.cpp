@@ -23,16 +23,12 @@ namespace
 VulkanMaterialProxy::VulkanMaterialProxy(const Material& inMaterial, ResourceHandle inMatInstanceHandle, void* inData, uint32_t inSize)
 	: materialInstance(inMatInstanceHandle)
 {
-	uint32_t shaderProgram = render::getDevice()->compileShaderProgram({ inMaterial.getVertex(), inMaterial.getFragment() });
-
-	MaterialInstance* matInstance = engine::getResources()->getMaterialInstance(inMatInstanceHandle);
-	
-	render::getDevice()->createMaterialData(matInstance->getParameters()
-		, shaderProgram
+	std::vector<ShaderParameter> parameters;
+	uint32_t shaderProgram = render::getDevice()->compileShaderProgram({ inMaterial.getVertex(), inMaterial.getFragment() }, parameters);
+	render::getDevice()->setupMaterial(shaderProgram
 		, frameDescriptorSetHandles
 		, textureDescriptorSetHandle
-		, materialDescriptorSetHandle
-		, materialData);
+		, materialDescriptorSetHandle);
 }
 
 VulkanMaterialProxy::~VulkanMaterialProxy()
@@ -74,6 +70,9 @@ VulkanMaterialProxy& VulkanMaterialProxy::operator=(VulkanMaterialProxy&& inOthe
 
 void VulkanMaterialProxy::updateData()
 {
-	const MaterialParameters& materialParameters = engine::getResources()->getMaterialInstance(materialInstance)->getParameters();
-	render::getDevice()->pushMaterialData(materialParameters, shaderProgram);
+	void* data;
+	uint32_t size;
+	engine::getResources()->getMaterialInstance(materialInstance)->getData(data, size);
+
+	materialData = render::getDevice()->pushMaterialData(data, size);
 }

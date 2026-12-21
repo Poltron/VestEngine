@@ -17,11 +17,8 @@
 class Camera;
 class Material;
 class Mesh;
-class Model;
 class Scene;
 class Texture;
-
-struct ShaderParameters;
 
 class Renderer
 {

@@ -12,11 +12,3 @@ namespace vulkanConfig
 	constexpr uint32_t maxSamplerDescriptorSet = 1;
 	constexpr uint32_t maxImageDescriptorSet = 16;
 }
-
-enum class EDescriptorSet : uint8_t
-{
-	FRAME = 0,
-	TEXTURE,
-	MATERIAL,
-	MAX
-};

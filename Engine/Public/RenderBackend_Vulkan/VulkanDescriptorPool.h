@@ -12,14 +12,6 @@
 
 class VulkanDevice;
 
-enum class EDescriptorType : uint8_t
-{
-	UNIFORM_BUFFER,
-	UNIFORM_BUFFER_DYNAMIC,
-	SAMPLER,
-	IMAGE
-};
-
 inline VkDescriptorType getDescriptorType(EDescriptorType inDescriptorType)
 {
 	switch (inDescriptorType)
@@ -121,5 +113,5 @@ public:
 		, const DescriptorSetBindingDatas& inBindingDatas);
 	void releaseDescriptorSet(uint32_t inCount, const VkDescriptorSet* inSets);
 
-	static void createOrUpdateDescriptorSetBinding(DescriptorSetLayoutBindings& outBindings, EDescriptorType inType, uint32_t inBinding, EShaderStageFlagBits inStage, uint32_t inDescriptorCount = 1, uint32_t inDstArrayElement = 0);
+	static void createOrUpdateDescriptorSetBinding(DescriptorSetLayoutBindings& outBindings, EDescriptorType inType, uint32_t inBinding, ShaderStageFlags inStage, uint32_t inDescriptorCount = 1, uint32_t inDstArrayElement = 0);
 };

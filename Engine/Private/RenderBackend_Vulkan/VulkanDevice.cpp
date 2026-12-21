@@ -12,9 +12,9 @@
 #include "Render/Renderer.h"
 #include "Render/Resources/MaterialProxy.h"
 #include "Render/Resources/TextureProxy.h"
-#include "Render/PipelineDesc.h"
-#include "Render/ShaderBlocks.h"
-#include "Render/ShaderStructs.h"
+#include "RenderBackend/PipelineDesc.h"
+#include "RenderBackend/ShaderBlocks.h"
+#include "RenderBackend/ShaderStructs.h"
 #include "RenderBackend_Vulkan/VulkanBuffer.h"
 #include "RenderBackend_Vulkan/VulkanCommandQueue.h"
 #include "RenderBackend_Vulkan/VulkanConfig.h"
@@ -95,10 +95,12 @@ bool VulkanDevice::initialize(const VulkanInstance& inInstance, VkSurfaceKHR inS
 		return false;
 	}
 
-	if (!createUniformBuffers(FRAME_COUNT, vulkanConfig::materialBufferSize, materialDataBuffers))
+	std::vector<GPUAllocHandle> materialBuffers;
+	if (!createUniformBuffers(1, vulkanConfig::materialBufferSize, materialBuffers))
 	{
 		return false;
 	}
+	materialDataBuffer = materialBuffers[0];
 
 	// texture data
 	if (!createTextureSampler())
@@ -124,6 +126,8 @@ void VulkanDevice::shutdown()
 {
 	geometryRenderPass.free(*this);
 
+	descriptorPool.shutdown();
+
 	vkDestroySampler(device, sampler, nullptr);
 
 	for (size_t i = 0; i < frameDataBuffers.size(); ++i)
@@ -131,21 +135,16 @@ void VulkanDevice::shutdown()
 		destroyBuffer(frameDataBuffers[i]);
 	}
 
-	// pipelines
-
-	descriptorPool.releaseDescriptorSet((uint32_t)frameDataBufferDescriptorSets.size(), frameDataBufferDescriptorSets.data());
-
 	for (size_t i = 0; i < commandQueues.size(); ++i)
 	{
 		commandQueues[i].free();
 	}
 
-	descriptorPool.shutdown();
 
 	vkDestroyDevice(device, nullptr);
 }
 
-uint32_t VulkanDevice::compileShaderProgram(const std::array<std::string_view, MAX_SHADER_COUNT>& inShaderPaths)
+uint32_t VulkanDevice::compileShaderProgram(const std::array<std::string_view, MAX_SHADER_COUNT>& inShaderPaths, std::vector<ShaderParameter>& outParameters)
 {
 	uint32_t shaderProgram = findShaderProgram(inShaderPaths);
 	if (shaderProgram != GPURESOURCE_INVALID_ID)
@@ -155,12 +154,11 @@ uint32_t VulkanDevice::compileShaderProgram(const std::array<std::string_view, M
 
 	ShaderProgram& program = shaderPrograms.emplace_back();
 	
-	std::vector<DescriptorSetLayoutBinding> frameLayoutBindings;
-	std::vector<DescriptorSetLayoutBinding> textureLayoutBindings;
-	std::vector<DescriptorSetLayoutBinding> materialLayoutBindings;
-	
 	for (std::string_view shaderPath : inShaderPaths)
 	{
+		if (shaderPath.empty())
+			continue;
+
 		uint32_t shaderHandle = findShader(shaderPath);
 		if (shaderHandle == GPURESOURCE_INVALID_ID)
 		{
@@ -169,24 +167,30 @@ uint32_t VulkanDevice::compileShaderProgram(const std::array<std::string_view, M
 
 		const Shader& shader = getShader(shaderHandle);
 		program.shaders[shader.stage] = shaderHandle;
+		
+		for (uint32_t i = 0; i < shader.shaderBlocks.size(); ++i)
+		{
+			const ShaderBlock& shaderBlock = shader.shaderBlocks[i];
+			if (!shaderBlock.isValid())
+			{
+				continue;
+			}
 
-		if (shader.bCameraBlock)
-		{
-			VulkanDescriptorPool::createOrUpdateDescriptorSetBinding(frameLayoutBindings, EDescriptorType::UNIFORM_BUFFER_DYNAMIC, 0, shader.stage);
+			ShaderBlock& programBlock = program.fixedBlocks[i];
+			if (programBlock.isValid())
+			{
+				ensure(shaderBlock.set == programBlock.set
+					&& shaderBlock.binding == programBlock.binding
+					&& shaderBlock.shaderBlockType == programBlock.shaderBlockType);
+
+				programBlock.stage |= shaderBlock.stage;
+			}
+			else
+			{
+				programBlock = shaderBlock;
+			}
 		}
-		if (shader.bLightBlock)
-		{
-			VulkanDescriptorPool::createOrUpdateDescriptorSetBinding(frameLayoutBindings, EDescriptorType::UNIFORM_BUFFER_DYNAMIC, 1, shader.stage);
-		}
-		if (shader.bTextures)
-		{
-			VulkanDescriptorPool::createOrUpdateDescriptorSetBinding(textureLayoutBindings, EDescriptorType::SAMPLER, 0, shader.stage);
-			VulkanDescriptorPool::createOrUpdateDescriptorSetBinding(textureLayoutBindings, EDescriptorType::IMAGE, 1, shader.stage, vulkanConfig::imageArraySize);
-		}
-		if (shader.bindingsSize > 0)
-		{
-			VulkanDescriptorPool::createOrUpdateDescriptorSetBinding(materialLayoutBindings, EDescriptorType::UNIFORM_BUFFER_DYNAMIC, 0, shader.stage);
-		}
+
 		if (shader.pushConstantsSize > 0)
 		{
 			VkPushConstantRange range;
@@ -197,19 +201,41 @@ uint32_t VulkanDevice::compileShaderProgram(const std::array<std::string_view, M
 		}
 	}
 
-	program.layouts[(uint8_t)EDescriptorSet::FRAME] = getDescriptorPool().getOrCreateDescriptorSetLayout(frameLayoutBindings);
-	program.layouts[(uint8_t)EDescriptorSet::TEXTURE] = getDescriptorPool().getOrCreateDescriptorSetLayout(textureLayoutBindings);
-	program.layouts[(uint8_t)EDescriptorSet::MATERIAL] = getDescriptorPool().getOrCreateDescriptorSetLayout(materialLayoutBindings);
+	std::vector<DescriptorSetLayoutBinding> frameLayoutBindings;
+	std::vector<DescriptorSetLayoutBinding> textureLayoutBindings;
+	std::vector<DescriptorSetLayoutBinding> materialLayoutBindings;
+
+	for (const ShaderBlock& fixedBlock : program.fixedBlocks)
+	{
+		EDescriptorSet set = (EDescriptorSet)fixedBlock.set;
+		switch (set)
+		{
+		case EDescriptorSet::FRAME:
+			VulkanDescriptorPool::createOrUpdateDescriptorSetBinding(frameLayoutBindings, fixedBlock.type, fixedBlock.binding, fixedBlock.stage);
+			break;
+		case EDescriptorSet::TEXTURE:
+			VulkanDescriptorPool::createOrUpdateDescriptorSetBinding(textureLayoutBindings, fixedBlock.type, fixedBlock.binding, fixedBlock.stage, vulkanConfig::imageArraySize);
+			break;
+		case EDescriptorSet::SAMPLER:
+			VulkanDescriptorPool::createOrUpdateDescriptorSetBinding(textureLayoutBindings, fixedBlock.type, fixedBlock.binding, fixedBlock.stage);
+			break;
+		case EDescriptorSet::MATERIAL:
+			VulkanDescriptorPool::createOrUpdateDescriptorSetBinding(materialLayoutBindings, fixedBlock.type, fixedBlock.binding, fixedBlock.stage);
+			break;
+		}
+	}
+
+	program.layouts[(uint8_t)EDescriptorSet::FRAME] = descriptorPool.getOrCreateDescriptorSetLayout(frameLayoutBindings);
+	program.layouts[(uint8_t)EDescriptorSet::TEXTURE] = descriptorPool.getOrCreateDescriptorSetLayout(textureLayoutBindings);
+	program.layouts[(uint8_t)EDescriptorSet::MATERIAL] = descriptorPool.getOrCreateDescriptorSetLayout(materialLayoutBindings);
 
 	return (uint32_t)shaderPrograms.size() - 1;
 }
 
-void VulkanDevice::createMaterialData(const MaterialParameters& inParameters
-	, uint32_t inShaderProgram
+void VulkanDevice::setupMaterial(uint32_t inShaderProgram
 	, std::array<uint32_t, FRAME_COUNT>& outFrameDescriptorSets
 	, uint32_t& outTextureDescriptorSet
-	, uint32_t& outMaterialDescriptorSet
-	, BufferHandle& outMaterialBufferHandle)
+	, uint32_t& outMaterialDescriptorSet)
 {
 	const ShaderProgram& shaderProgram = getShaderProgram(inShaderProgram);
 
@@ -237,6 +263,9 @@ void VulkanDevice::createMaterialData(const MaterialParameters& inParameters
 	outFrameDescriptorSets[0] = frameSetHandles[0];
 	outFrameDescriptorSets[1] = frameSetHandles[1];
 
+	// todo: texture management module
+	outTextureDescriptorSet = 0;
+
 	std::vector<uint32_t> materialSetHandles;
 	uint32_t materialLayoutHandle = shaderProgram.layouts[(uint8_t)EDescriptorSet::MATERIAL];
 	VkDescriptorSetLayout materialLayout = descriptorPool.getDescriptorSetLayout(materialLayoutHandle);
@@ -259,10 +288,11 @@ void VulkanDevice::createMaterialData(const MaterialParameters& inParameters
 	outMaterialDescriptorSet = materialSetHandles[0];
 }
 
-void VulkanDevice::pushMaterialData(const MaterialParameters& inParameters, uint32_t inShaderProgram)
+BufferHandle VulkanDevice::pushMaterialData(void* inData, uint32_t inSize)
 {
-	void* data = nullptr;
-	uint32_t size = 0;
+	BufferHandle handle = getBuffer(materialDataBuffer).push_back(inData, inSize, minUniformBufferOffsetAlignment);
+	handle.handle = materialDataBuffer.id;
+	return handle;
 
 	// todo: top prio
 	// I have MaterialParameters which are just a map of values from the gameplay side
@@ -275,10 +305,29 @@ void VulkanDevice::pushMaterialData(const MaterialParameters& inParameters, uint
 	// type =
 	// size = 
 	// and I'll need to actually figure out the data alignment thing also
-	const ShaderProgram& shaderProgram = shaderPrograms[inShaderProgram];
-	shaderProgram.bindings.;
+	//const ShaderProgram& shaderProgram = shaderPrograms[inShaderProgram];
 
-	buffers[materialDataBuffer.id].push_back(data, size, minUniformBufferOffsetAlignment);
+	//uint32_t totalSize = 0;
+	//for (uint32_t i = 0; i < shaderProgram.materialBindings.size(); ++i)
+	//{
+	//	const ShaderParameter& binding = shaderProgram.materialBindings[i];
+	//	totalSize += binding.size;
+	//}
+
+	//VulkanBuffer& buffer = getBuffer(materialDataBuffer);
+	//BufferHandle handle = buffer.reserve(totalSize, minUniformBufferOffsetAlignment);
+
+	// todo: all of this should be done when gameplay changes the value
+	// if doing it at that time, we already know the type that's coming in, skipping the variant stuff
+	// skipping the map, and then skipping all the testing that needs to be done when proxy is dirty
+	// all of this becomes one memcpy
+	// the only thing needed is the material needs to have the bind groups
+	// which will be a tad bit dirty at creation but leads to so much clean stuff down the road its worth it
+	
+	// todo: figure out layout differences
+
+	// todo: buffer method to 0 out a portion
+
 }
 
 uint32_t VulkanDevice::findShaderProgram(const std::array<std::string_view, MAX_SHADER_COUNT>& inShaderPaths) const
@@ -317,7 +366,6 @@ uint32_t VulkanDevice::findShader(std::string_view inPath) const
 		}
 	}
 
-	assert(false);
 	return RESOURCE_INVALID_ID;
 }
 
@@ -559,21 +607,11 @@ BufferHandle VulkanDevice::pushFrameData(void* inData, uint32_t inSize, VulkanBu
 	return inBuffer.push_back(inData, inSize, minUniformBufferOffsetAlignment);
 }
 
-BufferHandle VulkanDevice::pushMaterialData(void* inData, uint32_t inSize)
-{
-	// todo: should be determined dynamically
-	const uint32_t bufferHandle = 0; // is there space left in this buffer ?
-	VulkanBuffer& buffer = getBuffer(materialDataBuffers[bufferHandle]);
-	BufferHandle handle = buffer.push_back(inData, inSize, minUniformBufferOffsetAlignment);
-	handle.handle = bufferHandle;
-	return handle;
-}
-
 const uint8_t* VulkanDevice::getMaterialInstanceBuffer(BufferHandle inHandle) const
 {
 	// todo: should be determined dynamically
-	const uint32_t bufferHandle = 0; // is there space left in this buffer ?
-	const uint8_t* memory = (uint8_t*)getBuffer(materialDataBuffers[bufferHandle]).getMappedMemory();
+	const uint32_t bufferHandle = 0;
+	const uint8_t* memory = (uint8_t*)getBuffer(materialDataBuffer).getMappedMemory();
 	return memory + inHandle.offset;
 }
 
@@ -752,6 +790,21 @@ uint8_t VulkanDevice::getAvailableTextureSlot()
 	nextTextureAvailableSlot++;
 
 	return slot;
+}
+
+bool VulkanDevice::createUniformBuffer(VkDeviceSize inBufferSize
+	, GPUAllocHandle& outBufferHandle)
+{
+	constexpr VkBufferUsageFlags usageFlags = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+	const QueueFamilyIndices& indices = getQueueFamilyIndices();
+	std::vector<uint32_t> queueFamilyIndices = { indices.transferFamily.value(), indices.graphicsFamily.value() };
+	constexpr VkMemoryPropertyFlags memoryFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+
+	outBufferHandle = createBuffer(inBufferSize, usageFlags, queueFamilyIndices, memoryFlags);
+	VulkanBuffer& buffer = getBuffer(outBufferHandle);
+	buffer.map(inBufferSize);
+
+	return true;
 }
 
 bool VulkanDevice::createUniformBuffers(uint8_t inCount

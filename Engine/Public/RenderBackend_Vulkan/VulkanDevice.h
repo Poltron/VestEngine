@@ -98,7 +98,7 @@ public:
 	VulkanCommandQueue& getTransferCommandQueue() { return commandQueues[(uint8_t)EQueueFamily::TRANSFER]; }
 
 	GPUAllocHandle getFrameBufferHandle(uint32_t inFrame) const { return frameDataBuffers[inFrame]; }
-	GPUAllocHandle getMaterialBufferHandle() const { return materialDataBuffers; }
+	GPUAllocHandle getMaterialBufferHandle() const { return materialDataBuffer; }
 	
 	const ShaderProgram& getShaderProgram(uint32_t inHandle) const { return shaderPrograms[inHandle]; }
 	const Shader& getShader(uint32_t inHandle) const { return shaders[inHandle]; }
@@ -117,14 +117,12 @@ public:
 	virtual GPUAllocHandle createAndFillBuffer(size_t inSize, void* inData, EBufferType inType) override;
 	virtual void destroyBuffer(GPUAllocHandle inHandle) override;
 
-	virtual uint32_t compileShaderProgram(const std::array<std::string_view, MAX_SHADER_COUNT>& inShaders) override;
-	virtual void createMaterialData(const MaterialParameters& inParameters
-		, uint32_t inShaderProgram
+	virtual uint32_t compileShaderProgram(const std::array<std::string_view, MAX_SHADER_COUNT>& inShaders, std::vector<ShaderParameter>& outParameters) override;
+	virtual void setupMaterial(uint32_t inShaderProgram
 		, std::array<uint32_t, FRAME_COUNT>& outFrameDescriptorSets
 		, uint32_t& outTextureDescriptorSet
-		, uint32_t& outMaterialDescriptorSet
-		, BufferHandle& outMaterialBufferHandle) override;
-	virtual void pushMaterialData(const MaterialParameters& inParameters, uint32_t inShaderProgram) override;
+		, uint32_t& outMaterialDescriptorSet) override;
+	virtual BufferHandle pushMaterialData(void* inData, uint32_t inSize) override;
 	// end 
 
 	// resources
@@ -157,7 +155,6 @@ public:
 	uint8_t getAvailableTextureSlot();
 
 	//
-	BufferHandle pushMaterialData(void* inData, uint32_t inSize);
 	const uint8_t* getMaterialInstanceBuffer(BufferHandle inHandle) const;
 
 private:
@@ -169,9 +166,8 @@ private:
 	bool pickPhysicalDevice(VkInstance inInstance, VkSurfaceKHR inSurface, VkPhysicalDevice& outPhysicalDevice);
 	bool createLogicalDevice(VkInstance inInstance, VkSurfaceKHR inSurface);
 	void createCommandQueues(const QueueFamilyIndices& inQueueFamilyIndices);
-	bool createUniformBuffers(uint8_t inCount
-		, VkDeviceSize inBufferSize
-		, std::vector<GPUAllocHandle>& outBufferHandles);
+	bool createUniformBuffer(VkDeviceSize inBufferSize, GPUAllocHandle& outBufferHandle);
+	bool createUniformBuffers(uint8_t inCount, VkDeviceSize inBufferSize, std::vector<GPUAllocHandle>& outBufferHandles);
 	bool createTextureSampler();
 	bool createTextureData(VkDescriptorSetLayout& outLayout, VkDescriptorSet& outDescriptorSet);
 };

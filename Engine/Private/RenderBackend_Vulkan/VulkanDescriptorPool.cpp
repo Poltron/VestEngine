@@ -245,7 +245,7 @@ void VulkanDescriptorPool::releaseDescriptorSet(uint32_t inCount, const VkDescri
 	vkFreeDescriptorSets(device, pool, inCount, inSets);
 }
 
-void VulkanDescriptorPool::createOrUpdateDescriptorSetBinding(DescriptorSetLayoutBindings& outBindings, EDescriptorType inType, uint32_t inBinding, EShaderStageFlagBits inStage, uint32_t inDescriptorCount, uint32_t inDstArrayElement)
+void VulkanDescriptorPool::createOrUpdateDescriptorSetBinding(DescriptorSetLayoutBindings& outBindings, EDescriptorType inType, uint32_t inBinding, ShaderStageFlags inStage, uint32_t inDescriptorCount, uint32_t inDstArrayElement)
 {
 	for (DescriptorSetLayoutBinding& binding : outBindings)
 	{

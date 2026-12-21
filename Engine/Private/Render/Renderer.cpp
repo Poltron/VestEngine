@@ -24,7 +24,7 @@
 #include "Platform/WindowManager.h"
 #include "Render/Camera.h"
 #include "Render/Color.h"
-#include "Render/ShaderStructs.h"
+#include "RenderBackend/ShaderStructs.h"
 #include "RenderBackend/RenderBackend.h"
 #include "RenderBackend/RHIDevice.h"
 

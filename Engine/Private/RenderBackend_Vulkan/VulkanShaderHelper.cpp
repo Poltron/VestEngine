@@ -4,6 +4,20 @@
 
 namespace
 {
+	EShaderStageFlagBits getShaderStage(SpvReflectShaderStageFlagBits inStage)
+	{
+		switch (inStage)
+		{
+		case SpvReflectShaderStageFlagBits::SPV_REFLECT_SHADER_STAGE_VERTEX_BIT:
+			return EShaderStageFlagBits::VERTEX;
+		case SpvReflectShaderStageFlagBits::SPV_REFLECT_SHADER_STAGE_FRAGMENT_BIT:
+			return EShaderStageFlagBits::FRAGMENT;
+		}
+
+		assert(false);
+		return EShaderStageFlagBits::VERTEX;
+	}
+
 	void extractVertexInputs(SpvReflectShaderModule& module, std::vector<VertexInputAttribute>& outVertexInputs, uint32_t& outVertexInputsSize)
 	{
 		uint32_t count;
@@ -37,30 +51,30 @@ namespace
 		outVertexInputsSize = offset;
 	}
 
-	void fillShaderParameterFromSpvBlockVariable(const SpvReflectBlockVariable& inBlock, uint32_t& outCumulatedOffset, ShaderParameter& outParameter)
+	void fillShaderParameterFromSpvBlockVariable(const SpvReflectBlockVariable& inBlock, uint32_t inBinding, uint32_t& outCumulatedOffset, ShaderParameter& outParameter)
 	{
 		switch (inBlock.type_description->op)
 		{
 			case SpvOpTypeMatrix:
 			{
-				outParameter = { inBlock.name, sizeof(glm::mat4), outCumulatedOffset};
+				outParameter = { inBlock.name, EMaterialParameterType::MAT4, inBinding, sizeof(glm::mat4), outCumulatedOffset};
 				break;
 			}
 			case SpvOpTypeVector:
 			{
 				if (inBlock.numeric.vector.component_count == 4)
 				{
-					outParameter = { inBlock.name, sizeof(glm::vec4), outCumulatedOffset };
+					outParameter = { inBlock.name, EMaterialParameterType::VEC4, inBinding, sizeof(glm::vec4), outCumulatedOffset };
 					break;
 				}
 				else if (inBlock.numeric.vector.component_count == 3)
 				{
-					outParameter = { inBlock.name, sizeof(glm::vec3), outCumulatedOffset };
+					outParameter = { inBlock.name, EMaterialParameterType::VEC3, inBinding, sizeof(glm::vec3), outCumulatedOffset };
 					break;
 				}
 				else if (inBlock.numeric.vector.component_count == 2)
 				{
-					outParameter = { inBlock.name, sizeof(glm::vec2), outCumulatedOffset };
+					outParameter = { inBlock.name, EMaterialParameterType::VEC2, inBinding, sizeof(glm::vec2), outCumulatedOffset };
 					break;
 				}
 				else
@@ -71,14 +85,22 @@ namespace
 			}
 			case SpvOpTypeFloat:
 			{
-				outParameter = { inBlock.name, sizeof(float), outCumulatedOffset };
+				outParameter = { inBlock.name, EMaterialParameterType::FLOAT, inBinding, sizeof(float), outCumulatedOffset };
 				break;
 			}
 			case SpvOpTypeInt:
 			{
-				outParameter = { inBlock.name, sizeof(uint32_t), outCumulatedOffset };
+				if (inBlock.numeric.scalar.signedness)
+				{
+					outParameter = { inBlock.name, EMaterialParameterType::INT, inBinding, sizeof(int32_t), outCumulatedOffset };
+				}
+				else
+				{
+					outParameter = { inBlock.name, EMaterialParameterType::UINT, inBinding, sizeof(uint32_t), outCumulatedOffset };
+				}
 				break;
 			}
+			// todo unsigned int ?
 		}
 		outCumulatedOffset += outParameter.size;
 	}
@@ -91,10 +113,12 @@ namespace
 		// - texture / texture sampler are a combo that are opt-in
 		// - material data is the aim for extracting parameters and should fill outShaderParameters
 
+		EShaderStageFlagBits shaderStage = getShaderStage(module.shader_stage);
+
 		uint32_t var_count = 0;
 		SpvReflectResult result = spvReflectEnumerateDescriptorBindings(&module, &var_count, NULL);
 		assert(result == SPV_REFLECT_RESULT_SUCCESS);
-
+		
 		std::vector<SpvReflectDescriptorBinding*> descriptorBindings(var_count);
 		result = spvReflectEnumerateDescriptorBindings(&module, &var_count, descriptorBindings.data());
 		assert(result == SPV_REFLECT_RESULT_SUCCESS);
@@ -104,33 +128,58 @@ namespace
 			SpvReflectDescriptorBinding& binding = *descriptorBindings[i];
 			SpvReflectBlockVariable& block = descriptorBindings[i]->block;
 
-			if (std::strcmp(binding.name, "cameraData") == 0)
+			if (std::strcmp(binding.name, "camera") == 0)
 			{
-				outShader.bCameraBlock = true;
+				ShaderBlock& block = outShader.shaderBlocks[(uint8_t)EShaderBlockType::CAMERA];
+				block.set = binding.set;
+				block.binding = binding.binding;
+				block.shaderBlockType = EShaderBlockType::CAMERA;
+				block.stage = shaderStage;
+				block.type = EDescriptorType::UNIFORM_BUFFER_DYNAMIC;
 				continue;
 			}
 
-			if (std::strcmp(binding.name, "lightData") == 0)
+			if (std::strcmp(binding.name, "lights") == 0)
 			{
-				outShader.bLightBlock = true;
+				ShaderBlock& block = outShader.shaderBlocks[(uint8_t)EShaderBlockType::LIGHT];
+				block.set = binding.set;
+				block.binding = binding.binding;
+				block.shaderBlockType = EShaderBlockType::LIGHT;
+				block.stage = shaderStage;
+				block.type = EDescriptorType::UNIFORM_BUFFER_DYNAMIC;
 				continue;
 			}
 
-			if (std::strcmp(binding.name, "textures") == 0
-				|| std::strcmp(binding.name, "textureSampler") == 0)
+			if (std::strcmp(binding.name, "textures") == 0)
 			{
-				outShader.bTextures = true;
+				ShaderBlock& block = outShader.shaderBlocks[(uint8_t)EShaderBlockType::TEXTURE];
+				block.set = binding.set;
+				block.binding = binding.binding;
+				block.shaderBlockType = EShaderBlockType::CAMERA;
+				block.stage = shaderStage;
+				block.type = EDescriptorType::IMAGE;
 				continue;
 			}
 
-			if (std::strcmp(binding.name, "materialData") == 0)
+			if (std::strcmp(binding.name, "textureSampler") == 0)
 			{
-				outShader.bindings.resize((size_t)block.member_count);
+				ShaderBlock& block = outShader.shaderBlocks[(uint8_t)EShaderBlockType::SAMPLER];
+				block.set = binding.set;
+				block.binding = binding.binding;
+				block.shaderBlockType = EShaderBlockType::SAMPLER;
+				block.stage = shaderStage;
+				block.type = EDescriptorType::SAMPLER;
+				continue;
+			}
+
+			if (std::strcmp(binding.name, "material") == 0)
+			{
+				outShader.materialBindings.resize((size_t)block.member_count);
 
 				for (size_t j = 0; j < block.member_count; ++j)
 				{
 					SpvReflectBlockVariable& member = block.members[j];
-					fillShaderParameterFromSpvBlockVariable(member, outShader.bindingsSize, outShader.bindings[j]);
+					fillShaderParameterFromSpvBlockVariable(member, binding.binding, outShader.bindingsSize, outShader.materialBindings[j]);
 
 					std::cout << member.name << " " << member.type_description->struct_member_name << "" << member.offset << std::endl;
 				}
@@ -161,7 +210,7 @@ namespace
 			{
 				SpvReflectBlockVariable& member = block->members[j];
 				std::cout << member.name << " " << member.offset << std::endl;
-				fillShaderParameterFromSpvBlockVariable(member, outPushConstantsSize, outPushConstants[j]);
+				fillShaderParameterFromSpvBlockVariable(member, 0, outPushConstantsSize, outPushConstants[j]);
 			}
 		}
 

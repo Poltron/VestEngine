@@ -4,8 +4,9 @@
 #include <vector>
 
 #include "Render/GPUHandle.h"
-#include "Render/ShaderStructs.h"
+#include "Render/TextureConfig.h"
 #include "RenderBackend/RenderBackendDef.h"
+
 
 class Texture
 {

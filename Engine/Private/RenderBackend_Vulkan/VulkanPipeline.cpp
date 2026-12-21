@@ -4,7 +4,7 @@
 #include <vector>
 
 #include "Core/Ensure.h"
-
+#include "Render/TextureConfig.h"
 #include "RenderBackend_Vulkan/VulkanDevice.h"
 
 namespace

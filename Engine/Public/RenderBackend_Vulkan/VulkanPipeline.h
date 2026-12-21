@@ -3,7 +3,7 @@
 #include <array>
 #include <vulkan/vulkan.h>
 
-#include "Render/PipelineDesc.h"
+#include "RenderBackend/PipelineDesc.h"
 #include "RenderBackend_Vulkan/VulkanConfig.h"
 #include "RenderBackend_Vulkan/VulkanShaderHelper.h"
 
@@ -16,7 +16,9 @@ struct ShaderProgram
 	using PushConstants = std::array<VkPushConstantRange, MAX_SHADER_COUNT>;
 
 	std::vector<VertexInputAttribute> vertexInputs;
-	std::vector<ShaderParameter> bindings;
+	
+	ShaderBlocks fixedBlocks;
+	std::vector<ShaderParameter> materialBindings;
 	std::vector<ShaderParameter> pushConstants;
 
 	ShaderSet shaders;

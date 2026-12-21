@@ -1,14 +1,8 @@
 #pragma once
 
 #include <vulkan/vulkan.h>
-#include "Render/PipelineDesc.h"
-#include "Render/ShaderStructs.h"
-
-struct VkShaderStageInfo
-{
-	EShaderStageFlagBits stage;
-	VkShaderModule module;
-};
+#include "RenderBackend/PipelineDesc.h"
+#include "RenderBackend/ShaderStructs.h"
 
 namespace shader
 {
