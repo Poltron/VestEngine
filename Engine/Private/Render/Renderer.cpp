@@ -230,10 +230,10 @@ void Renderer::loadDefaultMaterials()
 	const Material* litMaterial = engine::getResources()->getMaterial(litMatHandle);
 	ResourceHandle defaultLitMatInstanceHandle = engine::getResources()->createMaterialInstance(litMaterial, litMatHandle);
 	MaterialInstance* litMatInstance = engine::getResources()->getMaterialInstance(defaultLitMatInstanceHandle);
-	litMatInstance->set("color", glm::vec4(color::red, 1.0f));
-	litMatInstance->set("diffuseTexIndex", placeholderDiffuse.handle);
-	litMatInstance->set("specularTexIndex", placeholderDiffuse.handle);
-	litMatInstance->set("shininess", 1.0f);
+	litMatInstance->setVec4("color", glm::vec4(color::red, 1.0f));
+	litMatInstance->setTexture("diffuseTexIndex", placeholderDiffuse);
+	litMatInstance->setTexture("specularTexIndex", placeholderDiffuse);
+	litMatInstance->setFloat("shininess", 1.0f);
 
 	//	
 	ResourceHandle unlitMatHandle = engine::getResources()->loadMaterial("Materials/unlit.json");
@@ -242,8 +242,8 @@ void Renderer::loadDefaultMaterials()
 	const Material* unlitMaterial = engine::getResources()->getMaterial(unlitMatHandle);
 	ResourceHandle defaultUnlitMatInstanceHandle = engine::getResources()->createMaterialInstance(unlitMaterial, unlitMatHandle);
 	MaterialInstance* unlitMatInstance = engine::getResources()->getMaterialInstance(defaultUnlitMatInstanceHandle);
-	unlitMatInstance->set("diffuseTexIndex", placeholderDiffuse.handle);
-	unlitMatInstance->set("color", glm::vec4(color::red, 1.0));
+	unlitMatInstance->setTexture("diffuseTexIndex", placeholderDiffuse);
+	unlitMatInstance->setVec4("color", glm::vec4(color::red, 1.0));
 
 	std::cout << "Loaded default shaders successfully." << std::endl;
 }

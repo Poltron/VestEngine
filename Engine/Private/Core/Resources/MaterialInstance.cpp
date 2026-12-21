@@ -1,5 +1,7 @@
 #include "Core/Resources/MaterialInstance.h"
 
+#include "Core/Engine.h"
+#include "Core/ResourcesManager.h"
 #include "Core/Resources/Material.h"
 #include "Render/Renderer.h"
 #include "Render/Resources/MaterialProxy.h"
@@ -7,8 +9,10 @@
 MaterialInstance::MaterialInstance(const Material* inParent, ResourceHandle inParentHandle)
 	: parentHandle(inParentHandle)
 {
-	parameters = inParent->getParameters();
-	// todo: compute size from parameters
+	// todo: need to do the actual layout of parameters in memory
+	// add this buffer into the material, and the matinstance at start just memcpies it
+	// just like the materilaproxy will only have to memcpy the matisntance buffer
+	// bindings = inParent->getParameters();
 	proxyHandle = render::getRenderer()->createMaterialProxy(*inParent, inParentHandle, nullptr, 0);
 }
 
@@ -38,60 +42,59 @@ MaterialInstance& MaterialInstance::operator=(MaterialInstance&& inOther) noexce
 	return *this;
 }
 
-void MaterialInstance::set(std::string_view inName, const MaterialParameter& inValue)
+void MaterialInstance::getData(void*& outData, uint32_t& outSize) const
 {
-	parameters.insert({ inName.data(), inValue });
-	render::getRenderer()->getMaterialProxy(proxyHandle).setDirty();
+	outData = (void*)bindings.get(0);
+	outSize = (uint32_t)bindings.size(); 
 }
 
-//uint32_t MaterialInstance::getUint(std::string_view inName) const
-//{
-//	MaterialProxy& proxy = render::getRenderer()->getMaterialProxy(proxyHandle);
-//	const Material* material = engine::getResources()->getMaterial(parentHandle);
-//	const uint8_t* materialBuffer = render::getDevice().getMaterialInstanceBuffer(proxy.getMaterialBufferHandle());
-//	return material->getShaderParameters().getUint(inName, materialBuffer);
-//}
-//
-//glm::vec4 MaterialInstance::getVec4(std::string_view inName) const
-//{
-//	MaterialProxy& proxy = render::getRenderer()->getMaterialProxy(proxyHandle);
-//	const Material* material = engine::getResources()->getMaterial(parentHandle);
-//	const uint8_t* materialBuffer = render::getDevice().getMaterialInstanceBuffer(proxy.getMaterialBufferHandle());
-//	return material->getShaderParameters().getVec4(inName, materialBuffer);
-//}
+void MaterialInstance::setUint(std::string_view inName, uint32_t inValue)
+{
+	const Material* material = engine::getResources()->getMaterial(parentHandle);
+	const ShaderParameter& parameter = material->getParameter(inName);
+	uint32_t* parameterMem = (uint32_t*)bindings.get(parameter.offset);
+	*parameterMem = inValue;
+}
 
-//void MaterialInstance::setFloat(std::string_view inName, float inValue)
-//{
-//	BufferHandle parameterHandle = getParameterBufferHandle(proxyHandle, materialHandle, inName);
-//	float* parameterMem = (float*)render::getRenderBackend()->getDevice().getMaterialInstanceBuffer(parameterHandle);
-//	*parameterMem = inValue;
-//}
-//
-//void MaterialInstance::setVec3(std::string_view inName, const glm::vec3& inValue)
-//{
-//	BufferHandle parameterHandle = getParameterBufferHandle(proxyHandle, materialHandle, inName);
-//	glm::vec3* parameterMem = (glm::vec3*)render::getRenderBackend()->getDevice().getMaterialInstanceBuffer(parameterHandle);
-//	*parameterMem = inValue;
-//}
-//
-//void MaterialInstance::setVec4(std::string_view inName, const glm::vec4& inValue)
-//{
-//	BufferHandle parameterHandle = getParameterBufferHandle(proxyHandle, materialHandle, inName);
-//	glm::vec4* parameterMem = (glm::vec4*)render::getRenderBackend()->getDevice().getMaterialInstanceBuffer(parameterHandle);
-//	*parameterMem = inValue;
-//}
-//
-//void MaterialInstance::setMat4(std::string_view inName, const glm::mat4& inValue)
-//{
-//	BufferHandle parameterHandle = getParameterBufferHandle(proxyHandle, materialHandle, inName);
-//	glm::mat4* parameterMem = (glm::mat4*)render::getRenderBackend()->getDevice().getMaterialInstanceBuffer(parameterHandle);
-//	*parameterMem = inValue;
-//}
-//
-//void MaterialInstance::setTexture(std::string_view inName, ResourceHandle inValue)
-//{
-//	BufferHandle parameterHandle = getParameterBufferHandle(proxyHandle, materialHandle, inName);
-//	uint32_t* parameterMem = (uint32_t*)render::getRenderBackend()->getDevice().getMaterialInstanceBuffer(parameterHandle);
-//	uint32_t textureIndex = render::getRenderBackend()->getDevice().addTexture(inValue);
-//	*parameterMem = textureIndex;
-//}
+void MaterialInstance::setInt(std::string_view inName, int32_t inValue)
+{
+	const Material* material = engine::getResources()->getMaterial(parentHandle);
+	const ShaderParameter& parameter = material->getParameter(inName);
+	int32_t* parameterMem = (int32_t*)bindings.get(parameter.offset);
+	*parameterMem = inValue;
+}
+
+void MaterialInstance::setFloat(std::string_view inName, float inValue)
+{
+	const Material* material = engine::getResources()->getMaterial(parentHandle);
+	const ShaderParameter& parameter = material->getParameter(inName);
+	float* parameterMem = (float*)bindings.get(parameter.offset);
+	*parameterMem = inValue;
+}
+
+void MaterialInstance::setVec3(std::string_view inName, const glm::vec3& inValue)
+{
+	const Material* material = engine::getResources()->getMaterial(parentHandle);
+	const ShaderParameter& parameter = material->getParameter(inName);
+	glm::vec3* parameterMem = (glm::vec3*)bindings.get(parameter.offset);
+	*parameterMem = inValue;
+}
+
+void MaterialInstance::setVec4(std::string_view inName, const glm::vec4& inValue)
+{
+	const Material* material = engine::getResources()->getMaterial(parentHandle);
+	const ShaderParameter& parameter = material->getParameter(inName);
+	glm::vec4* parameterMem = (glm::vec4*)bindings.get(parameter.offset);
+	*parameterMem = inValue;
+}
+
+void MaterialInstance::setTexture(std::string_view inName, ResourceHandle inValue)
+{
+	const Material* material = engine::getResources()->getMaterial(parentHandle);
+	const ShaderParameter& parameter = material->getParameter(inName);
+	uint32_t* parameterMem = (uint32_t*)bindings.get(parameter.offset);
+	
+	// todo
+	uint32_t textureIndex = 0; // render::getRenderer()->addTexture(inValue);
+	*parameterMem = textureIndex;
+}

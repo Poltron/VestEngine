@@ -1,11 +1,13 @@
 #pragma once
 
+#include <glm/fwd.hpp>
 #include <string>
+#include <unordered_map>
 #include <variant>
+#include <vector>
 
 #include "Core/ResourceHandle.h"
-#include "Render/PipelineDesc.h"
-#include "Render/ShaderStructs.h"
+#include "Render/MaterialConfig.h"
 
 enum class EMaterialBlendMode : uint8_t
 {
@@ -17,9 +19,6 @@ enum class EMaterialType : uint8_t
 	LIT,
 	UNLIT
 };
-
-using MaterialParameter = std::variant<float, int32_t, uint32_t, glm::vec2, glm::vec3, glm::vec4>;
-using MaterialParameters = std::unordered_map<std::string, MaterialParameter>;
 
 class Material
 {
@@ -37,8 +36,11 @@ class Material
 	std::string vertex;
 	std::string fragment;
 
-	MaterialParameters parameters;
 	ResourceHandle defaultInstance;
+	std::vector<ShaderParameter> parameters;
+
+	using ShaderParameterValue = std::variant<uint32_t, int32_t, float, glm::vec2, glm::vec3, glm::vec4, std::string>;
+	std::unordered_map<std::string, ShaderParameterValue> defaultValues;
 
 public:
 	std::string_view getName() const { return name; }
@@ -51,12 +53,14 @@ public:
 
 	std::string_view getVertex() const { return vertex; }
 	std::string_view getFragment() const { return fragment; }
-
-	const MaterialParameters& getParameters() const { return parameters; }
 	ResourceHandle getDefaultInstance() const { return defaultInstance; }
+
+	const std::vector<ShaderParameter>& getParameters() const { return parameters; }
 
 	Material() = delete;
 	Material(const std::string&& inPath, ResourceHandle inDefaultInstance);
+
+	const ShaderParameter& getParameter(std::string_view inName) const;
 
 private:
 	bool loadFromPath(std::string_view inPath);

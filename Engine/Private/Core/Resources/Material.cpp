@@ -1,7 +1,6 @@
 #include "Core/Resources/Material.h"
 
-#include <fstream>
-#include <nlohmann/json.hpp>
+#include <simdjson.h>
 #include <vector>
 
 #include "Core/Engine.h"
@@ -9,7 +8,6 @@
 #include "Core/FileSystem.h"
 #include "Core/ResourcesManager.h"
 #include "Render/Renderer.h"
-#include "Render/ShaderStructs.h"
 #include "RenderBackend/RenderBackend.h"
 
 namespace
@@ -115,69 +113,96 @@ Material::Material(const std::string&& inPath, ResourceHandle inDefaultInstance)
 	loadFromPath(File::getResourcesDir() + path);
 }
 
+const ShaderParameter& Material::getParameter(std::string_view inName) const
+{
+	for (uint32_t i = 0; i < parameters.size(); ++i)
+	{
+		if (parameters[i].name == inName)
+		{
+			return parameters[i];
+		}
+	}
+
+	ensure(false);
+	return parameters[0];
+}
+
 bool Material::loadFromPath(std::string_view inPath)
 {
-	using nlohmann::json;
+	using namespace simdjson;
+	
+	padded_string json = padded_string::load(inPath);
+	ondemand::parser parser; 
+	ondemand::document data = parser.iterate(json);
+	std::cout << data.count_fields().value() << " fields." << std::endl;
 
-	std::vector<char> content;
-	if (!File::readFile(inPath.data(), content))
-	{
-		return false;
-	}
+	name = data["name"].get_string();
+	type = getTypeFromStr(data["type"].get_string());
+	blendMode = getBlendModeFromStr(data["blendMode"].get_string());
+	polygonMode = getPolygonModeFromStr(data["polygonMode"].get_string());
+	topology = getTopologyFromStr(data["topology"].get_string());
+	cullingMode = getCullingModeFromStr(data["cullingMode"].get_string());
+	frontFace = getFrontFaceFromStr(data["frontFace"].get_string());
+	vertex = data["vertex"].get_string();
+	fragment = data["fragment"].get_string();
 
-	if (!json::accept(content))
+	ondemand::object parameters = data["parameters"].get_object();
+	for (ondemand::field field : parameters)
 	{
-		std::cerr << "error: Material contains invalid json " << inPath << std::endl;
-		return false;
-	}
-
-	json data = json::parse(content);
-	name = data["name"].get<std::string>();
-	type = getTypeFromStr(data["type"].get<std::string>());
-	blendMode = getBlendModeFromStr(data["blendMode"].get<std::string>());
-	polygonMode = getPolygonModeFromStr(data["polygonMode"].get<std::string>());
-	topology = getTopologyFromStr(data["topology"].get<std::string>());
-	cullingMode = getCullingModeFromStr(data["cullingMode"].get<std::string>());
-	frontFace = getFrontFaceFromStr(data["frontFace"].get<std::string>());
-	vertex = data["vertex"].get<std::string>();
-	fragment = data["fragment"].get<std::string>();
-
-	json parametersJson = data["parameters"];
-	if (!parametersJson.is_array())
-	{
-		return false;
-	}
-	// todo: check if parameters work
-	for (uint8_t i = 0; i < parametersJson.size(); ++i)
-	{
-		std::string key = parametersJson[i][0].get<std::string>();
-		json value = parametersJson[i][1];
-		if (value.is_array())
+		std::string key = std::string(field.unescaped_key());
+		std::cout << "field: " << key << std::endl;
+		
+		ondemand::value value = field.value();
+		switch (value.type())
 		{
-			switch (value.size())
+		case ondemand::json_type::string:
+		{
+			// note: strings can only be textures
+			std::string valueString = std::string(value.get_string());
+			defaultValues.insert({ key, valueString });
+			break;
+		}
+		case ondemand::json_type::number:
+		{
+			ondemand::number num = value.get_number();
+			switch (num.get_number_type())
 			{
-			case 2:
-				parameters.insert({ key, glm::vec2() });
+			case ondemand::number_type::floating_point_number:
+				defaultValues.insert({ key, value.get_float() });
 				break;
-			case 3:
-				parameters.insert({ key, glm::vec3() });
+			case ondemand::number_type::signed_integer:
+				defaultValues.insert({ key, value.get_int32() });
 				break;
-			case 4:
-				parameters.insert({ key, glm::vec4() });
+			case ondemand::number_type::unsigned_integer:
+				defaultValues.insert({ key, value.get_uint32() });
 				break;
 			}
+			break;
 		}
-		else if (float f = value.get<float>())
+		case ondemand::json_type::array:
 		{
-			parameters.insert({ key, f });
+			ondemand::array array = value.get_array();
+			switch (array.count_elements())
+			{
+			case 2:
+				defaultValues.insert({ key, glm::vec2(array.at(0).get_int32(), array.at(1).get_int32()) });
+				break;
+			case 3:
+				defaultValues.insert({ key, glm::vec3(array.at(0).get_int32(), array.at(1).get_int32(), array.at(2).get_int32()) });
+				break;
+			case 4:
+				int i = 0;
+				std::array<int32_t, 4> values;
+				for (auto elem : array)
+				{ 
+					values[i] = elem.get_int32();
+					++i;
+				}
+				defaultValues.insert({ key, glm::vec4(values[0], values[1], values[2], values[3])});
+				break;
+			}
+			break;
 		}
-		else if (int32_t i = value.get<int32_t>())
-		{
-			parameters.insert({ key, i });
-		}
-		else if (uint32_t u = value.get<uint32_t>())
-		{
-			parameters.insert({ key, u });
 		}
 	}
 

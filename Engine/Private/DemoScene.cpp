@@ -452,7 +452,7 @@ namespace demoScene
 			}
 
 			MaterialInstance* matInstance = matInstance = engine::getResources()->getMaterialInstance(matInstanceHandle);
-			matInstance->set("diffuseTexIndex", textureHandle.handle);
+			matInstance->setTexture("diffuse", textureHandle.handle);
 
 			const ResourceHandle modelHandle = engine::getResources()->loadModel(File::getResourcesDir() + animals->at(i));
 			loadedAnimals.push_back({ modelHandle, matInstanceHandle });
