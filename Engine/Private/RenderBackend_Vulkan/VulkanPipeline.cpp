@@ -143,7 +143,7 @@ namespace
 		{
 			VkPipelineShaderStageCreateInfo info{};
 			info.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-			info.stage = (VkShaderStageFlagBits)shader::getVkShaderStageFlags((EShaderStageFlagBits)i);
+			info.stage = (VkShaderStageFlagBits)shader::getVkShaderStageFlags((EShaderStage)i);
 			info.module = inShaderModules[i];
 			info.pName = "main";
 			outVkPipelineShaderStageCreateInfos.push_back(info);

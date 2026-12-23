@@ -253,9 +253,9 @@ void Renderer::updateDebugShapes(Scene& inScene, double inDeltaTime)
 	debugShapeSubRenderer.updateDebugShapes(inScene, inDeltaTime);
 }
 
-GPUProxyHandle Renderer::createMaterialProxy(const Material& inMaterial, ResourceHandle inMatInstanceHandle, void* inData, uint32_t inSize)
+GPUProxyHandle Renderer::createMaterialProxy(ResourceHandle inMatInstanceHandle, uint32_t inShaderProgram)
 {
-	materialProxies.emplace_back(inMaterial, inMatInstanceHandle, inData, inSize);
+	materialProxies.emplace_back(inMatInstanceHandle, inShaderProgram);
 	return GPUProxyHandle((uint32_t)materialProxies.size() - 1);
 }
 

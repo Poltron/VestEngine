@@ -12,7 +12,6 @@ enum class EDescriptorSet : uint8_t
 {
 	FRAME = 0,
 	TEXTURE,
-	SAMPLER,
 	MATERIAL,
 	MAX
 };

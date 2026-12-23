@@ -14,15 +14,16 @@ class MaterialInstance
 {
 	GPUProxyHandle proxyHandle;
 	ResourceHandle parentHandle;
-	LinearAllocator bindings;
+	BlockAllocator parametersBuffer;
 
 public:
 	ResourceHandle getParent() const { return parentHandle; }
 	GPUProxyHandle getProxyHandle() const { return proxyHandle; }
+	const BlockAllocator& getParametersBuffer() const { return parametersBuffer; }
 
 	MaterialInstance() = delete;
-	MaterialInstance(const Material* inParent, ResourceHandle inParentHandle);
-	~MaterialInstance();
+	MaterialInstance(ResourceHandle inParentHandle, GPUProxyHandle inProxyHandle, const BlockAllocator& inDefaultParametersBuffer);
+	~MaterialInstance() = default;
 
 	MaterialInstance(const MaterialInstance& inOther) = delete;
 	MaterialInstance& operator=(const MaterialInstance& inOther) = delete;

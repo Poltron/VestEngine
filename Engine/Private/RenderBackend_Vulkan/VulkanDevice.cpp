@@ -144,7 +144,7 @@ void VulkanDevice::shutdown()
 	vkDestroyDevice(device, nullptr);
 }
 
-uint32_t VulkanDevice::compileShaderProgram(const std::array<std::string_view, MAX_SHADER_COUNT>& inShaderPaths, std::vector<ShaderParameter>& outParameters)
+uint32_t VulkanDevice::compileShaderProgram(const std::vector<std::string_view>& inShaderPaths)
 {
 	uint32_t shaderProgram = findShaderProgram(inShaderPaths);
 	if (shaderProgram != GPURESOURCE_INVALID_ID)
@@ -154,50 +154,68 @@ uint32_t VulkanDevice::compileShaderProgram(const std::array<std::string_view, M
 
 	ShaderProgram& program = shaderPrograms.emplace_back();
 	
-	for (std::string_view shaderPath : inShaderPaths)
+	for (uint8_t i = 0; i < inShaderPaths.size(); ++i)
 	{
+		std::string_view shaderPath = inShaderPaths[i];
 		if (shaderPath.empty())
 			continue;
 
 		uint32_t shaderHandle = findShader(shaderPath);
 		if (shaderHandle == GPURESOURCE_INVALID_ID)
 		{
-			shaderHandle = compileShader(shaderPath, EShaderStageFlagBits::FRAGMENT);
+			shaderHandle = compileShader(shaderPath);
 		}
 
 		const Shader& shader = getShader(shaderHandle);
-		program.shaders[shader.stage] = shaderHandle;
+		program.shaders[(uint8_t)shader.stage] = shaderHandle;
 		
-		for (uint32_t i = 0; i < shader.shaderBlocks.size(); ++i)
+		if (shader.stage == EShaderStage::VERTEX)
 		{
-			const ShaderBlock& shaderBlock = shader.shaderBlocks[i];
-			if (!shaderBlock.isValid())
+			program.vertexInputs = shader.vertexInputAttributes;
+		}
+		
+		for (uint32_t i = 0; i < shader.shaderSetBindings.size(); ++i)
+		{
+			const ShaderSetBinding& shaderSetBinding = shader.shaderSetBindings[i];
+			if (!shaderSetBinding.isValid())
 			{
 				continue;
 			}
 
-			ShaderBlock& programBlock = program.fixedBlocks[i];
-			if (programBlock.isValid())
+			ShaderSetBinding& programSetBinding = program.shaderSetBindings[i];
+			if (programSetBinding.isValid())
 			{
-				ensure(shaderBlock.set == programBlock.set
-					&& shaderBlock.binding == programBlock.binding
-					&& shaderBlock.shaderBlockType == programBlock.shaderBlockType);
+				ensure(shaderSetBinding.set == programSetBinding.set
+					&& shaderSetBinding.binding == programSetBinding.binding
+					&& shaderSetBinding.type == programSetBinding.type);
 
-				programBlock.stage |= shaderBlock.stage;
+				programSetBinding.stage |= shaderSetBinding.stage;
 			}
 			else
 			{
-				programBlock = shaderBlock;
+				programSetBinding = shaderSetBinding;
 			}
 		}
+
+		program.materialBindings.insert(program.materialBindings.end(), shader.materialBindings.begin(), shader.materialBindings.end());
+		program.materialBindingsSize += shader.materialBindingsSize;
+
+		std::sort(program.materialBindings.begin(), program.materialBindings.end(),
+			[](const ShaderParameter& inA, const ShaderParameter& inB)
+			{
+				return inA.binding < inB.binding;
+			});
+
+		program.pushConstants.insert(program.pushConstants.end(), shader.pushConstants.begin(), shader.pushConstants.end());
+		program.pushConstantsSize += shader.pushConstantsSize;
 
 		if (shader.pushConstantsSize > 0)
 		{
 			VkPushConstantRange range;
-			range.stageFlags = shader.stage;
+			range.stageFlags = shader::getVkShaderStageFlags(shader.stage);
 			range.size = shader.pushConstantsSize;
 			range.offset = 0; // todo
-			program.pushConstantRanges[shader.stage] = range;
+			program.pushConstantRanges[(uint8_t)shader.stage] = range;
 		}
 	}
 
@@ -205,31 +223,44 @@ uint32_t VulkanDevice::compileShaderProgram(const std::array<std::string_view, M
 	std::vector<DescriptorSetLayoutBinding> textureLayoutBindings;
 	std::vector<DescriptorSetLayoutBinding> materialLayoutBindings;
 
-	for (const ShaderBlock& fixedBlock : program.fixedBlocks)
+	for (const ShaderSetBinding& shaderSetBinding : program.shaderSetBindings)
 	{
-		EDescriptorSet set = (EDescriptorSet)fixedBlock.set;
+		EDescriptorSet set = (EDescriptorSet)shaderSetBinding.set;
 		switch (set)
 		{
 		case EDescriptorSet::FRAME:
-			VulkanDescriptorPool::createOrUpdateDescriptorSetBinding(frameLayoutBindings, fixedBlock.type, fixedBlock.binding, fixedBlock.stage);
+			VulkanDescriptorPool::createOrUpdateDescriptorSetBinding(frameLayoutBindings, shaderSetBinding.descriptorType, shaderSetBinding.binding, shaderSetBinding.stage, shaderSetBinding.descriptorCount);
 			break;
 		case EDescriptorSet::TEXTURE:
-			VulkanDescriptorPool::createOrUpdateDescriptorSetBinding(textureLayoutBindings, fixedBlock.type, fixedBlock.binding, fixedBlock.stage, vulkanConfig::imageArraySize);
-			break;
-		case EDescriptorSet::SAMPLER:
-			VulkanDescriptorPool::createOrUpdateDescriptorSetBinding(textureLayoutBindings, fixedBlock.type, fixedBlock.binding, fixedBlock.stage);
+			VulkanDescriptorPool::createOrUpdateDescriptorSetBinding(textureLayoutBindings, shaderSetBinding.descriptorType, shaderSetBinding.binding, shaderSetBinding.stage, shaderSetBinding.descriptorCount);
 			break;
 		case EDescriptorSet::MATERIAL:
-			VulkanDescriptorPool::createOrUpdateDescriptorSetBinding(materialLayoutBindings, fixedBlock.type, fixedBlock.binding, fixedBlock.stage);
+			VulkanDescriptorPool::createOrUpdateDescriptorSetBinding(materialLayoutBindings, shaderSetBinding.descriptorType, shaderSetBinding.binding, shaderSetBinding.stage, shaderSetBinding.descriptorCount);
 			break;
 		}
 	}
 
-	program.layouts[(uint8_t)EDescriptorSet::FRAME] = descriptorPool.getOrCreateDescriptorSetLayout(frameLayoutBindings);
-	program.layouts[(uint8_t)EDescriptorSet::TEXTURE] = descriptorPool.getOrCreateDescriptorSetLayout(textureLayoutBindings);
-	program.layouts[(uint8_t)EDescriptorSet::MATERIAL] = descriptorPool.getOrCreateDescriptorSetLayout(materialLayoutBindings);
-
+	if (frameLayoutBindings.size() > 0)
+	{
+		program.layouts[(uint8_t)EDescriptorSet::FRAME] = descriptorPool.getOrCreateDescriptorSetLayout(frameLayoutBindings);
+	}
+	if (textureLayoutBindings.size() > 0)
+	{
+		program.layouts[(uint8_t)EDescriptorSet::TEXTURE] = descriptorPool.getOrCreateDescriptorSetLayout(textureLayoutBindings);
+	}
+	if (materialLayoutBindings.size() > 0)
+	{
+		program.layouts[(uint8_t)EDescriptorSet::MATERIAL] = descriptorPool.getOrCreateDescriptorSetLayout(materialLayoutBindings);
+	}
+	
 	return (uint32_t)shaderPrograms.size() - 1;
+}
+
+void VulkanDevice::getShaderProgramParameters(uint32_t inShaderProgram, std::vector<ShaderParameter>& outParameters, uint32_t& outParametersSize) const
+{
+	const ShaderProgram& shaderProgram = shaderPrograms[inShaderProgram];
+	outParameters =	shaderPrograms[inShaderProgram].materialBindings;
+	outParametersSize = shaderProgram.materialBindingsSize;
 }
 
 void VulkanDevice::setupMaterial(uint32_t inShaderProgram
@@ -330,7 +361,7 @@ BufferHandle VulkanDevice::pushMaterialData(void* inData, uint32_t inSize)
 
 }
 
-uint32_t VulkanDevice::findShaderProgram(const std::array<std::string_view, MAX_SHADER_COUNT>& inShaderPaths) const
+uint32_t VulkanDevice::findShaderProgram(const std::vector<std::string_view>& inShaderPaths) const
 {
 	ShaderProgram::ShaderSet newShaderSet;
 	for (uint32_t i = 0; i < shaders.size(); ++i)
@@ -369,11 +400,18 @@ uint32_t VulkanDevice::findShader(std::string_view inPath) const
 	return RESOURCE_INVALID_ID;
 }
 
-uint32_t VulkanDevice::compileShader(std::string_view inPath, EShaderStageFlagBits inShaderStage)
+uint32_t VulkanDevice::compileShader(std::string_view inPath)
 {
 	Shader& shader = shaders.emplace_back();
 	shader.path = inPath;
-	shader.stage = inShaderStage;
+	if (inPath.find(".vert") != std::string_view::npos)
+	{
+		shader.stage = EShaderStage::VERTEX;
+	}
+	else if (inPath.find(".frag") != std::string_view::npos)
+	{
+		shader.stage = EShaderStage::FRAGMENT;
+	}
 
 	std::string shaderPath = File::getShadersDir() + inPath.data();
 	std::vector<char> fileContent;
@@ -402,7 +440,6 @@ uint32_t VulkanDevice::findPipeline(size_t inHash)
 		}
 	}
 
-	assert(false);
 	return RESOURCE_INVALID_ID;
 }
 
@@ -422,13 +459,13 @@ uint32_t VulkanDevice::createPipeline(const PipelineDesc& inDesc)
 	for (uint32_t i = 0; i < shaderProgram.shaders.size(); ++i)
 	{
 		const Shader& shader = shaders[shaderProgram.shaders[i]];
-		shaderModules[shader.stage] = shader.handle;
+		shaderModules[(uint8_t)shader.stage] = shader.handle;
 	}
 
 	std::vector<VkDescriptorSetLayout> setLayouts;
 	for (uint32_t i = 0; i < shaderProgram.layouts.size(); ++i)
 	{
-		setLayouts[i] = descriptorPool.getDescriptorSetLayout(shaderProgram.layouts[i]);
+		setLayouts.push_back(descriptorPool.getDescriptorSetLayout(shaderProgram.layouts[i]));
 	}
 
 	VkPipelineLayout pipelineLayout;

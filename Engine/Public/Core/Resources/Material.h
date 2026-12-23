@@ -7,20 +7,10 @@
 #include <vector>
 
 #include "Core/ResourceHandle.h"
+#include "Core/Allocators/LinearAllocator.h"
 #include "Render/MaterialConfig.h"
 
-enum class EMaterialBlendMode : uint8_t
-{
-	OPAQUE
-};
-
-enum class EMaterialType : uint8_t
-{
-	LIT,
-	UNLIT
-};
-
-class Material
+struct MaterialDesc
 {
 	std::string path;
 
@@ -36,13 +26,34 @@ class Material
 	std::string vertex;
 	std::string fragment;
 
-	ResourceHandle defaultInstance;
-	std::vector<ShaderParameter> parameters;
-
 	using ShaderParameterValue = std::variant<uint32_t, int32_t, float, glm::vec2, glm::vec3, glm::vec4, std::string>;
 	std::unordered_map<std::string, ShaderParameterValue> defaultValues;
+};
+
+class Material
+{
+	std::string path;
+
+	std::string name;
+	EMaterialType type;
+	EMaterialBlendMode blendMode;
+
+	EPrimitiveTopology topology;
+	EPolygonMode polygonMode;
+	ECullingMode cullingMode;
+	EFrontFace frontFace;
+
+	std::vector<ShaderParameter> parameters;
+	BlockAllocator parametersBuffer;
+
+	// todo: no londer needed when a MaterialSystem is in place ?
+	ResourceHandle defaultInstance;
+	uint32_t shaderProgram;
 
 public:
+	Material() = delete;
+	Material(const MaterialDesc& inDesc, ResourceHandle inDefaultInstance, uint32_t inShaderProgram, std::vector<ShaderParameter>&& inParameters, uint32_t inParametersSize);
+
 	std::string_view getName() const { return name; }
 	EMaterialType getType() const { return type; }
 	EMaterialBlendMode getBlendMode() const { return blendMode; }
@@ -50,18 +61,12 @@ public:
 	EPrimitiveTopology getTopology() const { return topology; };
 	ECullingMode getCullingMode() const { return cullingMode; }
 	EFrontFace getFrontFace() const { return frontFace; }
-
-	std::string_view getVertex() const { return vertex; }
-	std::string_view getFragment() const { return fragment; }
-	ResourceHandle getDefaultInstance() const { return defaultInstance; }
-
 	const std::vector<ShaderParameter>& getParameters() const { return parameters; }
+	const BlockAllocator& getParametersBuffer() const { return parametersBuffer; };
 
-	Material() = delete;
-	Material(const std::string&& inPath, ResourceHandle inDefaultInstance);
+	ResourceHandle getDefaultInstance() const { return defaultInstance; }
+	uint32_t getShaderProgram() const { return shaderProgram; }
 
 	const ShaderParameter& getParameter(std::string_view inName) const;
-
-private:
-	bool loadFromPath(std::string_view inPath);
+	void updateParametersBuffer(const std::unordered_map<std::string, MaterialDesc::ShaderParameterValue>& inValues);
 };

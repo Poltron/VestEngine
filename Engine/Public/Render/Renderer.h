@@ -65,7 +65,7 @@ public:
 
 	void updateDebugShapes(Scene& inScene, double inDeltaTime);
 
-	GPUProxyHandle createMaterialProxy(const Material& inMaterial, ResourceHandle inMatInstanceHandle, void* inData, uint32_t inSize);
+	GPUProxyHandle createMaterialProxy(ResourceHandle inMatInstanceHandle, uint32_t inShaderProgram);
 	void destroyMaterialProxy(GPUProxyHandle inProxyHandle);
 	GPUProxyHandle createMeshProxy(const Mesh* inMesh);
 	void destroyMeshProxy(GPUProxyHandle inProxyHandle);

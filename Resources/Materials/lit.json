@@ -15,6 +15,6 @@
 			"color": [1,1,1,1],
 			"diffuseTexIndex": "Textures/placeholder.png",
 			"specularTexIndex": "Textures/placeholder.png",
-			"shininess": 1
+			"shininess": 1.0
 		}
 }

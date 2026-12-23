@@ -59,7 +59,7 @@ public:
 		return *this;
 	}
 
-	void reserve(size_t inCapacity, size_t inAlignment = 1)
+	void reserve(size_t inCapacity, size_t inSize = 0, size_t inAlignment = 1)
 	{
 		uint8_t* newBase = (uint8_t*)std::malloc(inCapacity);
 
@@ -72,11 +72,22 @@ public:
 		base = newBase;
 		capacity = inCapacity;
 		alignment = inAlignment;
+
+		resetTo(inSize);
+	}
+
+	void zeroFill(size_t inCapacity)
+	{
+		for (size_t i = 0; i < capacity; ++i)
+		{
+			uint8_t* mem = base + i;
+			*mem = 0;
+		}
 	}
 
 	size_t create(size_t inSize)
 	{
-		assert(top + inSize < capacity);
+		assert(top + inSize <= capacity);
 
 		size_t offset = top;
 		top += inSize;
@@ -85,7 +96,7 @@ public:
 
 	size_t createAndFill(size_t inSize, void* inData)
 	{
-		assert(top + inSize < capacity);
+		assert(top + inSize <= capacity);
 
 		size_t newAllocOffset = top;
 		top += inSize;
@@ -94,8 +105,8 @@ public:
 
 	void fill(size_t inOffset, const void* inData, size_t inSize)
 	{
-		assert(inOffset + inSize < top);
-		assert(inOffset + inSize < capacity);
+		assert(inOffset + inSize <= top);
+		assert(inOffset + inSize <= capacity);
 		memcpy(get(inOffset), inData, inSize);
 	}
 

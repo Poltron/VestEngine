@@ -1,6 +1,96 @@
 #include "Core/ResourcesManager.h"
 
+#include <simdjson.h>
+
+#include "Core/FileSystem.h"
 #include "Render/Renderer.h"
+#include "RenderBackend/RenderBackend.h"
+#include "RenderBackend/RHIDevice.h"
+
+namespace
+{
+	bool loadMaterialJson(std::string_view inPath, MaterialDesc& outDesc)
+	{
+		using namespace simdjson;
+
+		padded_string json = padded_string::load(inPath);
+		ondemand::parser parser;
+		ondemand::document data = parser.iterate(json);
+		std::cout << data.count_fields().value() << " fields." << std::endl;
+
+		outDesc.name = data["name"].get_string();
+		outDesc.type = material::getTypeFromStr(data["type"].get_string());
+		outDesc.blendMode = material::getBlendModeFromStr(data["blendMode"].get_string());
+		outDesc.polygonMode = material::getPolygonModeFromStr(data["polygonMode"].get_string());
+		outDesc.topology = material::getTopologyFromStr(data["topology"].get_string());
+		outDesc.cullingMode = material::getCullingModeFromStr(data["cullingMode"].get_string());
+		outDesc.frontFace = material::getFrontFaceFromStr(data["frontFace"].get_string());
+		outDesc.vertex = data["vertex"].get_string();
+		outDesc.fragment = data["fragment"].get_string();
+
+		ondemand::object parameters = data["parameters"].get_object();
+		for (ondemand::field field : parameters)
+		{
+			std::string key = std::string(field.unescaped_key());
+			std::cout << "field: " << key << std::endl;
+
+			ondemand::value value = field.value();
+			switch (value.type())
+			{
+			case ondemand::json_type::string:
+			{
+				// note: strings can only be textures
+				std::string valueString = std::string(value.get_string());
+				outDesc.defaultValues.insert({ key, valueString });
+				break;
+			}
+			case ondemand::json_type::number:
+			{
+				ondemand::number num = value.get_number();
+				switch (num.get_number_type())
+				{
+				case ondemand::number_type::floating_point_number:
+					outDesc.defaultValues.insert({ key, value.get_float() });
+					break;
+				case ondemand::number_type::signed_integer:
+					outDesc.defaultValues.insert({ key, value.get_int32() });
+					break;
+				case ondemand::number_type::unsigned_integer:
+					outDesc.defaultValues.insert({ key, value.get_uint32() });
+					break;
+				}
+				break;
+			}
+			case ondemand::json_type::array:
+			{
+				ondemand::array array = value.get_array();
+				switch (array.count_elements())
+				{
+				case 2:
+					outDesc.defaultValues.insert({ key, glm::vec2(array.at(0).get_int32(), array.at(1).get_int32()) });
+					break;
+				case 3:
+					outDesc.defaultValues.insert({ key, glm::vec3(array.at(0).get_int32(), array.at(1).get_int32(), array.at(2).get_int32()) });
+					break;
+				case 4:
+					int i = 0;
+					std::array<int32_t, 4> values;
+					for (auto elem : array)
+					{
+						values[i] = elem.get_int32();
+						++i;
+					}
+					outDesc.defaultValues.insert({ key, glm::vec4(values[0], values[1], values[2], values[3]) });
+					break;
+				}
+				break;
+			}
+			}
+		}
+
+		return true;
+	}
+}
 
 ResourcesManager::ResourcesManager()
 {
@@ -107,23 +197,33 @@ ResourceHandle ResourcesManager::loadTexture(std::string inPath, std::string inT
 
 ResourceHandle ResourcesManager::loadMaterial(std::string inPath)
 {
+	MaterialDesc materialDesc;
+	loadMaterialJson(File::getResourcesDir() + inPath, materialDesc);
+	
+	uint32_t shaderProgram = render::getDevice()->compileShaderProgram({ materialDesc.vertex, materialDesc.fragment });
+
+	std::vector<ShaderParameter> materialParameters;
+	uint32_t materialParametersSize;
+	render::getDevice()->getShaderProgramParameters(shaderProgram, materialParameters, materialParametersSize);
+
 	ResourceHandle matHandle = reserveMaterial();
 	if (!matHandle.isValid())
 	{
-		return matHandle;
+		return ResourceHandle::invalid;
 	}
 
 	ResourceHandle matInstHandle = reserveMaterialInstance();
 	if (!matInstHandle.isValid())
 	{
-		return matInstHandle;
+		return ResourceHandle::invalid;
 	}
 
-	Material& material = materials.emplace_back(std::move(inPath), matInstHandle);
+	Material& material = materials.emplace_back(materialDesc, matInstHandle, shaderProgram, std::move(materialParameters), materialParametersSize);
 	materialsLookup.insert({ matHandle, &material });
 	std::cout << "INFO : Loaded material " << matHandle.handle << " ( " << material.getName() << " )" << std::endl;
 
-	createReservedMaterialInstance(&material, matHandle, matInstHandle);
+	GPUProxyHandle proxyHandle = render::getRenderer()->createMaterialProxy(matInstHandle, shaderProgram);
+	createReservedMaterialInstance(matInstHandle, matHandle, proxyHandle, material.getParametersBuffer());
 
 	return matHandle;
 }
@@ -154,9 +254,9 @@ ResourceHandle ResourcesManager::reserveMaterialInstance()
 	return handle;
 }
 
-void ResourcesManager::createReservedMaterialInstance(const Material* inMaterial, ResourceHandle inMaterialHandle, ResourceHandle inMaterialInstanceHandle)
+void ResourcesManager::createReservedMaterialInstance(ResourceHandle inMaterialInstanceHandle, ResourceHandle inParentHandle, GPUProxyHandle inProxyHandle, const BlockAllocator& inDefaultParametersBuffer)
 {
-	MaterialInstance& materialInstance = materialInstances.emplace_back(inMaterial, inMaterialHandle);
+	MaterialInstance& materialInstance = materialInstances.emplace_back(inParentHandle, inProxyHandle, inDefaultParametersBuffer);
 	materialInstancesLookup.insert({ inMaterialInstanceHandle, &materialInstance });
 	std::cout << "INFO : Created material " << inMaterialInstanceHandle.handle << std::endl;
 }
@@ -169,7 +269,8 @@ ResourceHandle ResourcesManager::createMaterialInstance(const Material* inMateri
 		return matInstanceHandle;
 	}
 
-	createReservedMaterialInstance(inMaterial, inMaterialHandle, matInstanceHandle);
+	GPUProxyHandle proxyHandle = render::getRenderer()->createMaterialProxy(matInstanceHandle, inMaterial->getShaderProgram());
+	createReservedMaterialInstance(matInstanceHandle, inMaterialHandle, proxyHandle, inMaterial->getParametersBuffer());
 	return matInstanceHandle;
 }
 

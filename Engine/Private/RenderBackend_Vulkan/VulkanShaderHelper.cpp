@@ -2,6 +2,8 @@
 
 #include <spirv_reflect.h>
 
+#include "RenderBackend_Vulkan/VulkanConfig.h"
+
 namespace
 {
 	EShaderStageFlagBits getShaderStage(SpvReflectShaderStageFlagBits inStage)
@@ -125,63 +127,75 @@ namespace
 
 		for (size_t i = 0; i < descriptorBindings.size(); ++i)
 		{
-			SpvReflectDescriptorBinding& binding = *descriptorBindings[i];
-			SpvReflectBlockVariable& block = descriptorBindings[i]->block;
+			SpvReflectDescriptorBinding& spvBinding = *descriptorBindings[i];
+			SpvReflectBlockVariable& spvBlock = descriptorBindings[i]->block;
 
-			if (std::strcmp(binding.name, "camera") == 0)
+			if (std::strcmp(spvBinding.name, "camera") == 0)
 			{
-				ShaderBlock& block = outShader.shaderBlocks[(uint8_t)EShaderBlockType::CAMERA];
-				block.set = binding.set;
-				block.binding = binding.binding;
-				block.shaderBlockType = EShaderBlockType::CAMERA;
-				block.stage = shaderStage;
-				block.type = EDescriptorType::UNIFORM_BUFFER_DYNAMIC;
+				ShaderSetBinding& setBinding = outShader.shaderSetBindings[(uint8_t)EShaderSetBinding::CAMERA];
+				setBinding.set = spvBinding.set;
+				setBinding.binding = spvBinding.binding;
+				setBinding.type = EShaderSetBinding::CAMERA;
+				setBinding.stage = shaderStage;
+				setBinding.descriptorType = EDescriptorType::UNIFORM_BUFFER_DYNAMIC;
+				setBinding.descriptorCount = 1;
 				continue;
 			}
 
-			if (std::strcmp(binding.name, "lights") == 0)
+			if (std::strcmp(spvBinding.name, "lights") == 0)
 			{
-				ShaderBlock& block = outShader.shaderBlocks[(uint8_t)EShaderBlockType::LIGHT];
-				block.set = binding.set;
-				block.binding = binding.binding;
-				block.shaderBlockType = EShaderBlockType::LIGHT;
-				block.stage = shaderStage;
-				block.type = EDescriptorType::UNIFORM_BUFFER_DYNAMIC;
+				ShaderSetBinding& setBinding = outShader.shaderSetBindings[(uint8_t)EShaderSetBinding::LIGHT];
+				setBinding.set = spvBinding.set;
+				setBinding.binding = spvBinding.binding;
+				setBinding.type = EShaderSetBinding::LIGHT;
+				setBinding.stage = shaderStage;
+				setBinding.descriptorType = EDescriptorType::UNIFORM_BUFFER_DYNAMIC;
+				setBinding.descriptorCount = 1;
 				continue;
 			}
 
-			if (std::strcmp(binding.name, "textures") == 0)
+			if (std::strcmp(spvBinding.name, "textures") == 0)
 			{
-				ShaderBlock& block = outShader.shaderBlocks[(uint8_t)EShaderBlockType::TEXTURE];
-				block.set = binding.set;
-				block.binding = binding.binding;
-				block.shaderBlockType = EShaderBlockType::CAMERA;
-				block.stage = shaderStage;
-				block.type = EDescriptorType::IMAGE;
+				ShaderSetBinding& setBinding = outShader.shaderSetBindings[(uint8_t)EShaderSetBinding::TEXTURE];
+				setBinding.set = spvBinding.set;
+				setBinding.binding = spvBinding.binding;
+				setBinding.type = EShaderSetBinding::TEXTURE;
+				setBinding.stage = shaderStage;
+				setBinding.descriptorType = EDescriptorType::IMAGE;
+				setBinding.descriptorCount = vulkanConfig::imageArraySize;
 				continue;
 			}
 
-			if (std::strcmp(binding.name, "textureSampler") == 0)
+			if (std::strcmp(spvBinding.name, "textureSampler") == 0)
 			{
-				ShaderBlock& block = outShader.shaderBlocks[(uint8_t)EShaderBlockType::SAMPLER];
-				block.set = binding.set;
-				block.binding = binding.binding;
-				block.shaderBlockType = EShaderBlockType::SAMPLER;
-				block.stage = shaderStage;
-				block.type = EDescriptorType::SAMPLER;
+				ShaderSetBinding& setBinding = outShader.shaderSetBindings[(uint8_t)EShaderSetBinding::SAMPLER];
+				setBinding.set = spvBinding.set;
+				setBinding.binding = spvBinding.binding;
+				setBinding.type = EShaderSetBinding::SAMPLER;
+				setBinding.stage = shaderStage;
+				setBinding.descriptorType = EDescriptorType::SAMPLER;
+				setBinding.descriptorCount = 1;
 				continue;
 			}
 
-			if (std::strcmp(binding.name, "material") == 0)
+			if (std::strcmp(spvBinding.name, "material") == 0)
 			{
-				outShader.materialBindings.resize((size_t)block.member_count);
+				ShaderSetBinding& setBinding = outShader.shaderSetBindings[(uint8_t)EShaderSetBinding::MATERIAL];
+				setBinding.set = spvBinding.set;
+				setBinding.binding = spvBinding.binding;
+				setBinding.type = EShaderSetBinding::MATERIAL;
+				setBinding.stage = shaderStage;
+				setBinding.descriptorType = EDescriptorType::UNIFORM_BUFFER_DYNAMIC;
+				setBinding.descriptorCount = 1;
 
-				for (size_t j = 0; j < block.member_count; ++j)
+				outShader.materialBindings.resize((size_t)spvBlock.member_count);
+
+				for (size_t j = 0; j < spvBlock.member_count; ++j)
 				{
-					SpvReflectBlockVariable& member = block.members[j];
-					fillShaderParameterFromSpvBlockVariable(member, binding.binding, outShader.bindingsSize, outShader.materialBindings[j]);
+					SpvReflectBlockVariable& spvMember = spvBlock.members[j];
+					fillShaderParameterFromSpvBlockVariable(spvMember, spvBinding.binding, outShader.materialBindingsSize, outShader.materialBindings[j]);
 
-					std::cout << member.name << " " << member.type_description->struct_member_name << "" << member.offset << std::endl;
+					std::cout << spvMember.name << " " << spvMember.type_description->struct_member_name << "" << spvMember.offset << std::endl;
 				}
 			}
 		}
@@ -222,6 +236,18 @@ namespace
 
 namespace shader
 {
+	VkShaderStageFlags getVkShaderStageFlags(EShaderStage inShaderStage)
+	{
+		switch (inShaderStage)
+		{
+		case EShaderStage::VERTEX:
+			return VK_SHADER_STAGE_VERTEX_BIT;
+		case EShaderStage::FRAGMENT:
+			return VK_SHADER_STAGE_FRAGMENT_BIT;
+		}
+		return VK_SHADER_STAGE_FLAG_BITS_MAX_ENUM;
+	}
+
 	VkShaderStageFlags getVkShaderStageFlags(ShaderStageFlags inShaderStageFlags)
 	{
 		VkShaderStageFlags shader = 0;

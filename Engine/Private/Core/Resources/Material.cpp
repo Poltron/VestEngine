@@ -1,116 +1,24 @@
 #include "Core/Resources/Material.h"
 
-#include <simdjson.h>
+#include <glm/glm.hpp>
 #include <vector>
 
-#include "Core/Engine.h"
 #include "Core/Ensure.h"
-#include "Core/FileSystem.h"
-#include "Core/ResourcesManager.h"
-#include "Render/Renderer.h"
-#include "RenderBackend/RenderBackend.h"
 
-namespace
+Material::Material(const MaterialDesc& inDesc, ResourceHandle inDefaultInstance, uint32_t inShaderProgram, std::vector<ShaderParameter>&& inParameters, uint32_t inParametersSize)
+	: defaultInstance(inDefaultInstance), shaderProgram(inShaderProgram), parameters(std::move(inParameters))
 {
-	EMaterialType getTypeFromStr(std::string_view inString)
-	{
-		if (inString == "lit")
-		{
-			return EMaterialType::LIT;
-		}
-		else if (inString == "unlit")
-		{
-			return EMaterialType::UNLIT;
-		}
-
-		assert(false);
-		return EMaterialType::UNLIT;
-	}
-
-	EMaterialBlendMode getBlendModeFromStr(std::string_view inString)
-	{
-		if (inString == "opaque")
-		{
-			return EMaterialBlendMode::OPAQUE;
-		}
-
-		assert(false);
-		return EMaterialBlendMode::OPAQUE;
-	}
-
-	EPolygonMode getPolygonModeFromStr(std::string_view inString)
-	{
-		if (inString == "point")
-		{
-			return EPolygonMode::POINT;
-		}
-		if (inString == "line")
-		{
-			return EPolygonMode::LINE;
-		}
-		if (inString == "fill")
-		{
-			return EPolygonMode::FILL;
-		}
-
-		assert(false);
-		return EPolygonMode::FILL;
-	}
-
-	EPrimitiveTopology getTopologyFromStr(std::string_view inString)
-	{
-		if (inString == "pointList")
-		{
-			return EPrimitiveTopology::POINT_LIST;
-		}
-		if (inString == "lineList")
-		{
-			return EPrimitiveTopology::LINE_LIST;
-		}
-		if (inString == "triangleList")
-		{
-			return EPrimitiveTopology::TRIANGLE_LIST;
-		}
-
-		assert(false);
-		return EPrimitiveTopology::TRIANGLE_LIST;
-	}
-
-	ECullingMode getCullingModeFromStr(std::string_view inString)
-	{
-		if (inString == "front")
-		{
-			return ECullingMode::FRONT;
-		}
-		if (inString == "back")
-		{
-			return ECullingMode::BACK;
-		}
-
-		assert(false);
-		return ECullingMode::FRONT;
-	}
-
-	EFrontFace getFrontFaceFromStr(std::string_view inString)
-	{
-		if (inString == "clockwise")
-		{
-			return EFrontFace::CLOCKWISE;
-		}
-		if (inString == "counterClockwise")
-		{
-			return EFrontFace::COUNTER_CLOCKWISE;
-		}
-
-		assert(false);
-		return EFrontFace::COUNTER_CLOCKWISE;
-	}
-}
-
-Material::Material(const std::string&& inPath, ResourceHandle inDefaultInstance)
-	: path(inPath), defaultInstance(inDefaultInstance)
-{
-	loadFromPath(File::getResourcesDir() + path);
+	path = inDesc.path;
+	name = inDesc.name;
+	type = inDesc.type;
+	blendMode = inDesc.blendMode;
+	topology = inDesc.topology;
+	polygonMode = inDesc.polygonMode;
+	cullingMode = inDesc.cullingMode;
+	frontFace = inDesc.frontFace;
+	
+	parametersBuffer.reserve(inParametersSize);
+	updateParametersBuffer(inDesc.defaultValues);
 }
 
 const ShaderParameter& Material::getParameter(std::string_view inName) const
@@ -127,84 +35,67 @@ const ShaderParameter& Material::getParameter(std::string_view inName) const
 	return parameters[0];
 }
 
-bool Material::loadFromPath(std::string_view inPath)
+void Material::updateParametersBuffer(const std::unordered_map<std::string, MaterialDesc::ShaderParameterValue>& inDefaultValues)
 {
-	using namespace simdjson;
-	
-	padded_string json = padded_string::load(inPath);
-	ondemand::parser parser; 
-	ondemand::document data = parser.iterate(json);
-	std::cout << data.count_fields().value() << " fields." << std::endl;
-
-	name = data["name"].get_string();
-	type = getTypeFromStr(data["type"].get_string());
-	blendMode = getBlendModeFromStr(data["blendMode"].get_string());
-	polygonMode = getPolygonModeFromStr(data["polygonMode"].get_string());
-	topology = getTopologyFromStr(data["topology"].get_string());
-	cullingMode = getCullingModeFromStr(data["cullingMode"].get_string());
-	frontFace = getFrontFaceFromStr(data["frontFace"].get_string());
-	vertex = data["vertex"].get_string();
-	fragment = data["fragment"].get_string();
-
-	ondemand::object parameters = data["parameters"].get_object();
-	for (ondemand::field field : parameters)
+	for (const ShaderParameter& parameter : parameters)
 	{
-		std::string key = std::string(field.unescaped_key());
-		std::cout << "field: " << key << std::endl;
-		
-		ondemand::value value = field.value();
-		switch (value.type())
+		auto value = inDefaultValues.find(parameter.name);
+		if (value == inDefaultValues.end())
 		{
-		case ondemand::json_type::string:
+			std::cerr << "Error: Parameter " << parameter.name << " has no default value." << std::endl;
+			continue;
+		}
+
+		switch (parameter.parameterType)
 		{
-			// note: strings can only be textures
-			std::string valueString = std::string(value.get_string());
-			defaultValues.insert({ key, valueString });
+		case EMaterialParameterType::UINT:
+		{
+			uint32_t idx = 0;
+			if (std::holds_alternative<std::string>(value->second))
+			{
+				std::string texturePath = std::get<std::string>(value->second);
+				// do something...
+				idx = 0;
+			}
+			else
+			{
+				idx = std::get<uint32_t>(value->second);
+			}
+
+			uint32_t defaultValue = 0;
+			parametersBuffer.place(parameter.offset, &defaultValue, parameter.size);
 			break;
 		}
-		case ondemand::json_type::number:
+		case EMaterialParameterType::INT:
 		{
-			ondemand::number num = value.get_number();
-			switch (num.get_number_type())
-			{
-			case ondemand::number_type::floating_point_number:
-				defaultValues.insert({ key, value.get_float() });
-				break;
-			case ondemand::number_type::signed_integer:
-				defaultValues.insert({ key, value.get_int32() });
-				break;
-			case ondemand::number_type::unsigned_integer:
-				defaultValues.insert({ key, value.get_uint32() });
-				break;
-			}
+			int32_t defaultValue = std::get<int32_t>(value->second);
+			parametersBuffer.place(parameter.offset, &defaultValue, parameter.size);
 			break;
 		}
-		case ondemand::json_type::array:
+		case EMaterialParameterType::FLOAT:
 		{
-			ondemand::array array = value.get_array();
-			switch (array.count_elements())
-			{
-			case 2:
-				defaultValues.insert({ key, glm::vec2(array.at(0).get_int32(), array.at(1).get_int32()) });
-				break;
-			case 3:
-				defaultValues.insert({ key, glm::vec3(array.at(0).get_int32(), array.at(1).get_int32(), array.at(2).get_int32()) });
-				break;
-			case 4:
-				int i = 0;
-				std::array<int32_t, 4> values;
-				for (auto elem : array)
-				{ 
-					values[i] = elem.get_int32();
-					++i;
-				}
-				defaultValues.insert({ key, glm::vec4(values[0], values[1], values[2], values[3])});
-				break;
-			}
+			float defaultValue = std::get<float>(value->second);
+			parametersBuffer.place(parameter.offset, &defaultValue, parameter.size);
+			break;
+		}
+		case EMaterialParameterType::VEC2:
+		{
+			glm::vec2 defaultValue = std::get<glm::vec2>(value->second);
+			parametersBuffer.place(parameter.offset, &defaultValue, parameter.size);
+			break;
+		}
+		case EMaterialParameterType::VEC3:
+		{
+			glm::vec3 defaultValue = std::get<glm::vec3>(value->second);
+			parametersBuffer.place(parameter.offset, &defaultValue, parameter.size);
+			break;
+		}
+		case EMaterialParameterType::VEC4:
+		{
+			glm::vec4 defaultValue = std::get<glm::vec4>(value->second);
+			parametersBuffer.place(parameter.offset, &defaultValue, parameter.size);
 			break;
 		}
 		}
 	}
-
-	return true;
 }

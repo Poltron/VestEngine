@@ -55,6 +55,6 @@ public:
 private:
 	ResourceHandle reserveMaterial();
 	ResourceHandle reserveMaterialInstance();
-	void createReservedMaterialInstance(const Material* inMaterial, ResourceHandle inMaterialHandle, ResourceHandle inMaterialInstanceHandle);
+	void createReservedMaterialInstance(ResourceHandle inMaterialInstanceHandle, ResourceHandle inParentHandle, GPUProxyHandle inProxyHandle, const BlockAllocator& inDefaultParametersBuffer);
 };
 

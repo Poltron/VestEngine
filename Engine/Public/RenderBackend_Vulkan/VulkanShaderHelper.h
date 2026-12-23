@@ -6,6 +6,7 @@
 
 namespace shader
 {
+	VkShaderStageFlags getVkShaderStageFlags(EShaderStage inShaderStage);
 	VkShaderStageFlags getVkShaderStageFlags(ShaderStageFlags inShaderStageFlags);
 
 	void extractShaderStructure(const std::vector<char>& inBytes, Shader& outShader);

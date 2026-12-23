@@ -11,15 +11,19 @@ class VulkanDevice;
 
 struct ShaderProgram
 {
-	using ShaderSet = std::array<uint32_t, MAX_SHADER_COUNT>;
+	using ShaderSet = std::array<uint32_t, (uint8_t)EShaderStage::MAX>;
 	using SetLayouts = std::array<uint32_t, (uint8_t)EDescriptorSet::MAX>;
-	using PushConstants = std::array<VkPushConstantRange, MAX_SHADER_COUNT>;
+	using PushConstants = std::array<VkPushConstantRange, (uint8_t)EShaderStage::MAX>;
 
 	std::vector<VertexInputAttribute> vertexInputs;
 	
-	ShaderBlocks fixedBlocks;
+	ShaderSetBindings shaderSetBindings;
 	std::vector<ShaderParameter> materialBindings;
 	std::vector<ShaderParameter> pushConstants;
+
+	uint32_t fixedBlocksSize;
+	uint32_t materialBindingsSize;
+	uint32_t pushConstantsSize;
 
 	ShaderSet shaders;
 	SetLayouts layouts;

@@ -6,26 +6,10 @@
 #include "RenderBackend/RenderBackend.h"
 #include "RenderBackend_Vulkan/VulkanDevice.h"
 
-namespace
+VulkanMaterialProxy::VulkanMaterialProxy(ResourceHandle inMatInstanceHandle, uint32_t inShaderProgram)
+	: materialInstance(inMatInstanceHandle), shaderProgram(inShaderProgram), bDirty(true)
 {
-	//BufferHandle getParameterBufferHandle(GPUProxyHandle inProxyHandle, ResourceHandle inMaterialHandle, std::string_view inName)
-	//{
-	//	MaterialProxy& proxy = render::getRenderer()->getMaterialProxy(inProxyHandle);
-	//	BufferHandle handle = proxy.getMaterialBufferHandle();
-
-	//	const Material* material = engine::getResources()->getMaterial(inMaterialHandle);
-	//	//handle.offset += material->getParameters().getParameterOffset(inName);
-
-	//	return handle;
-	//}
-}
-
-VulkanMaterialProxy::VulkanMaterialProxy(const Material& inMaterial, ResourceHandle inMatInstanceHandle, void* inData, uint32_t inSize)
-	: materialInstance(inMatInstanceHandle)
-{
-	std::vector<ShaderParameter> parameters;
-	uint32_t shaderProgram = render::getDevice()->compileShaderProgram({ inMaterial.getVertex(), inMaterial.getFragment() }, parameters);
-	render::getDevice()->setupMaterial(shaderProgram
+	render::getDevice()->setupMaterial(inShaderProgram
 		, frameDescriptorSetHandles
 		, textureDescriptorSetHandle
 		, materialDescriptorSetHandle);
@@ -43,11 +27,15 @@ VulkanMaterialProxy::VulkanMaterialProxy(VulkanMaterialProxy&& inOther) noexcept
 	, frameDescriptorSetHandles(inOther.frameDescriptorSetHandles)
 	, materialDescriptorSetHandle(inOther.materialDescriptorSetHandle)
 	, textureDescriptorSetHandle(inOther.textureDescriptorSetHandle)
+	, shaderProgram(inOther.shaderProgram)
+	, bDirty(inOther.bDirty)
 {
 	inOther.materialInstance = materialInstance;
 	inOther.frameDescriptorSetHandles = { UINT32_MAX, UINT32_MAX };
 	inOther.materialDescriptorSetHandle = 0;
 	inOther.textureDescriptorSetHandle = 0;
+	inOther.shaderProgram = UINT32_MAX;
+	inOther.bDirty = false;
 }
 
 VulkanMaterialProxy& VulkanMaterialProxy::operator=(VulkanMaterialProxy&& inOther) noexcept
@@ -58,11 +46,15 @@ VulkanMaterialProxy& VulkanMaterialProxy::operator=(VulkanMaterialProxy&& inOthe
 		frameDescriptorSetHandles = inOther.frameDescriptorSetHandles;
 		materialDescriptorSetHandle = inOther.materialDescriptorSetHandle;
 		textureDescriptorSetHandle = inOther.textureDescriptorSetHandle;
+		shaderProgram = inOther.shaderProgram;
+		bDirty = inOther.bDirty;
 
 		inOther.materialInstance = materialInstance;
 		inOther.frameDescriptorSetHandles = { UINT32_MAX, UINT32_MAX };
 		inOther.textureDescriptorSetHandle = 0;
 		inOther.materialDescriptorSetHandle = 0;
+		inOther.shaderProgram = UINT32_MAX;
+		inOther.bDirty = false;
 	}
 
 	return *this;
@@ -73,6 +65,5 @@ void VulkanMaterialProxy::updateData()
 	void* data;
 	uint32_t size;
 	engine::getResources()->getMaterialInstance(materialInstance)->getData(data, size);
-
 	materialData = render::getDevice()->pushMaterialData(data, size);
 }

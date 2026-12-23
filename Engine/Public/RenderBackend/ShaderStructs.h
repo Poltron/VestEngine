@@ -11,31 +11,40 @@
 #include "Render/Vertex.h"
 #include "RenderBackend/RenderBackendDef.h"
 
+enum class EShaderStage : uint8_t
+{
+	VERTEX = 0,
+	FRAGMENT = 1,
+	MAX = 2
+};
+
 enum EShaderStageFlagBits : uint8_t
 {
-	VERTEX = 0x00,
-	FRAGMENT = 0x01,
-	//COMPUTE = 0x02
+	VERTEX = 0x01,
+	FRAGMENT = 0x02,
+	//COMPUTE = 0x04
 };
 
 typedef uint8_t ShaderStageFlags;
 
-enum class EShaderBlockType : uint8_t
+enum class EShaderSetBinding : uint8_t
 {
 	CAMERA = 0,
 	LIGHT,
 	TEXTURE,
 	SAMPLER,
+	MATERIAL,
 	MAX
 };
 
-struct ShaderBlock
+struct ShaderSetBinding
 {
 	uint32_t set = UINT32_MAX;
 	uint32_t binding;
-	EShaderBlockType shaderBlockType; // it stored in fixed sized array, with fixed index based on enum, useless
+	EShaderSetBinding type;
 	ShaderStageFlags stage;
-	EDescriptorType type;
+	EDescriptorType descriptorType;
+	uint32_t descriptorCount;
 
 	bool isValid() const
 	{
@@ -43,7 +52,7 @@ struct ShaderBlock
 	}
 };
 
-using ShaderBlocks = std::array<ShaderBlock, (uint8_t)EShaderBlockType::MAX>;
+using ShaderSetBindings = std::array<ShaderSetBinding, (uint8_t)EShaderSetBinding::MAX>;
 
 struct VertexInputAttribute
 {
@@ -63,17 +72,16 @@ typedef GLuint CompiledShaderHandle;
 
 struct Shader
 {
-	// todo: remove path ? having it be a string_view is risky, where does it point ?
-	std::string_view path;
+	std::string path;
 	CompiledShaderHandle handle;
 
 	std::vector<VertexInputAttribute> vertexInputAttributes;
-	ShaderBlocks shaderBlocks;
+	ShaderSetBindings shaderSetBindings;
 	std::vector<ShaderParameter> materialBindings;
 	std::vector<ShaderParameter> pushConstants;
 	uint32_t vertexInputSize;
-	uint32_t bindingsSize;
+	uint32_t materialBindingsSize;
 	uint32_t pushConstantsSize;
 
-	EShaderStageFlagBits stage;
+	EShaderStage stage;
 };

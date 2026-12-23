@@ -12,7 +12,7 @@
 	"fragment": "unlit.frag.spv",
 	"parameters":
 		{
-			{ "color": {1, 1, 1, 1} },
-			{ "diffuseTexIndex": "Textures\\placeholder.png" }
+			"color": [1, 1, 1, 1],
+			"diffuseTexIndex": "Textures\\placeholder.png"
 		}
 }

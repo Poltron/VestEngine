@@ -33,7 +33,7 @@ public:
 	uint32_t getMaterialDescriptorSetHandle() const { return materialDescriptorSetHandle; }
 	
 	VulkanMaterialProxy() = delete;
-	VulkanMaterialProxy(const Material& inMaterial, ResourceHandle inMatInstanceHandle, void* inData, uint32_t inSize);
+	VulkanMaterialProxy(ResourceHandle inMatInstanceHandle, uint32_t inShaderProgram);
 	~VulkanMaterialProxy();
 
 	VulkanMaterialProxy(const VulkanMaterialProxy& inOther) = delete;

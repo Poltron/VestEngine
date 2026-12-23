@@ -117,7 +117,9 @@ public:
 	virtual GPUAllocHandle createAndFillBuffer(size_t inSize, void* inData, EBufferType inType) override;
 	virtual void destroyBuffer(GPUAllocHandle inHandle) override;
 
-	virtual uint32_t compileShaderProgram(const std::array<std::string_view, MAX_SHADER_COUNT>& inShaders, std::vector<ShaderParameter>& outParameters) override;
+	virtual uint32_t compileShaderProgram(const std::vector<std::string_view>& inShaders) override;
+	virtual void getShaderProgramParameters(uint32_t inShaderProgram, std::vector<ShaderParameter>& outParameters, uint32_t& outParametersSize) const override;
+
 	virtual void setupMaterial(uint32_t inShaderProgram
 		, std::array<uint32_t, FRAME_COUNT>& outFrameDescriptorSets
 		, uint32_t& outTextureDescriptorSet
@@ -135,9 +137,9 @@ public:
 	VulkanImage& getImage(GPUAllocHandle inHandle);
 	const VulkanImage& getImage(GPUAllocHandle inHandle) const;
 
-	uint32_t findShaderProgram(const std::array<std::string_view, MAX_SHADER_COUNT>& inShaders) const;
+	uint32_t findShaderProgram(const std::vector<std::string_view>& inShaders) const;
 	uint32_t findShader(std::string_view inPath) const;
-	uint32_t compileShader(std::string_view inPath, EShaderStageFlagBits inShaderStage);
+	uint32_t compileShader(std::string_view inPath);
 
 	uint32_t findPipeline(size_t inHash);
 	uint32_t createPipeline(const PipelineDesc& inDesc);

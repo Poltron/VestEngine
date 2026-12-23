@@ -82,6 +82,7 @@ namespace render
 	}
 }
 
+// todo: remove Impl, use PImpl.
 struct RenderBackend::Impl
 {
 	VulkanInstance instance;
@@ -92,6 +93,7 @@ struct RenderBackend::Impl
 	std::array<VulkanFrame, FRAME_COUNT> frames;
 	uint32_t currentFrameId = 0;
 
+	// todo: remove this, mark swapchain dirty
 	bool bFramebufferResized = false;
 };
 

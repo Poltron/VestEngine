@@ -23,7 +23,8 @@ public:
 	virtual GPUAllocHandle createAndFillBuffer(size_t inSize, void* inData, EBufferType inType) = 0;
 	virtual void destroyBuffer(GPUAllocHandle inHandle) = 0;
 
-	virtual uint32_t compileShaderProgram(const std::array<std::string_view, MAX_SHADER_COUNT>& inShaders, std::vector<ShaderParameter>& outParameters) = 0;
+	virtual uint32_t compileShaderProgram(const std::vector<std::string_view>& inShaderPaths) = 0;
+	virtual void getShaderProgramParameters(uint32_t inShaderProgram, std::vector<ShaderParameter>& outParameters, uint32_t& outParametersSize) const = 0;
 	virtual void setupMaterial(uint32_t inShaderProgram
 		, std::array<uint32_t, FRAME_COUNT>& outFrameDescriptorSets
 		, uint32_t& outTextureDescriptorSet
