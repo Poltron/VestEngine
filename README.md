@@ -1,9 +1,7 @@
 # VestEngine
 
-Currently working on Vulkan backend :
-- Retrieving shader parameters using spirv-reflect
-- Dynamically creating pipelines
-- Should have lit & unlit mode already
+Current :
+- Big big VulkanBackend rework
 
 Next :
 - Removing VkRenderPass and going full dynamic rendering
